@@ -3,6 +3,21 @@ import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
 
+/// Error dari backend. [status] null = tidak ada jawaban (koneksi putus/timeout).
+class ApiException implements Exception {
+  const ApiException(this.message, {this.status, this.body});
+
+  final String message;
+  final int? status;
+  final Object? body;
+
+  bool get isOffline => status == null;
+  bool get needsLogin => status == 401 || status == 403;
+
+  @override
+  String toString() => message;
+}
+
 /// Service HTTP terpadu untuk integrasi aplikasi mobile dengan backend Django REST Framework (DRF).
 /// Menangani endpoint publik, otentikasi sesi, serta proteksi CSRF.
 class ApiService {
@@ -79,6 +94,42 @@ class ApiService {
       headers['X-CSRFToken'] = _csrfToken!;
     }
     return headers;
+  }
+
+  /// Client untuk [request]; diganti MockClient saat tes.
+  http.Client client = http.Client();
+
+  /// Request JSON umum yang memakai cookie sesi & CSRF yang sama. Dipakai Modul 7 & 8.
+  /// Mengembalikan body JSON (null untuk 204) atau melempar [ApiException].
+  Future<dynamic> request(String method, String path, [Map<String, dynamic>? data]) async {
+    final http.Response response;
+    try {
+      if (method != 'GET') await ensureCsrfToken().timeout(const Duration(seconds: 15));
+      final req = http.Request(method, Uri.parse('$baseUrl/$path'))
+        ..headers.addAll(_buildHeaders(isJson: data != null));
+      if (data != null) req.body = jsonEncode(data);
+      response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 15));
+    } on Exception {
+      throw const ApiException('Koneksi terputus. Periksa internet, lalu coba lagi.');
+    }
+    _updateCookies(response);
+
+    Object? body;
+    try {
+      if (response.bodyBytes.isNotEmpty) body = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      // Halaman error HTML; ditangani sebagai body kosong di bawah.
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return body;
+
+    final message = switch (body) {
+      {'detail': final Object detail} => '$detail',
+      {'message': final Object message} => '$message',
+      Map() when body.isNotEmpty => body.values.map((v) => v is List ? v.join(', ') : '$v').join('\n'),
+      _ when response.statusCode == 404 => 'Layanan ini belum tersedia di server.',
+      _ => 'Server bermasalah (status ${response.statusCode}). Coba lagi.',
+    };
+    throw ApiException(message, status: response.statusCode, body: body);
   }
 
   // ===========================================================================

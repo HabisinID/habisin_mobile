@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Lokasi dipakai untuk menampilkan jarak ke toko.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kamera dipakai kasir untuk memindai QR tiket pembeli.</string>
 </dict>
 </plist>

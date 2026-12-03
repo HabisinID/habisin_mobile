@@ -242,7 +242,7 @@ Endpoint ini sudah ada di backend web. Deployment PWS sudah diperiksa pada 16 No
 | POST | `/partner/verify/<id>/undo` | Urungkan dalam 60 detik | ✅ |
 | GET | `/partner/verify/recent` | 5 verifikasi terakhir | ✅ |
 
-> Endpoint kasir di web (`/partner/kasir/*`) mengembalikan fragmen HTML untuk HTMX. Untuk mobile dibuat versi **JSON** dengan aturan, *throttle*, dan log yang sama di [`backend/main/kasir_api.py`](backend/main/kasir_api.py). Kontrak API dan cara pemasangannya ada di [`backend/README.md`](backend/README.md).
+> Endpoint kasir di web (`/partner/kasir/*`) mengembalikan fragmen HTML untuk HTMX. Untuk mobile dibuat versi **JSON** dengan aturan, *throttle*, dan log yang sama di repositori web, [`backend/main/kasir_api.py`](https://github.com/HabisinID/habisin/blob/main/backend/main/kasir_api.py). Kontrak API-nya ada di [`docs/module-8.md`](https://github.com/HabisinID/habisin/blob/main/docs/module-8.md#versi-json-untuk-aplikasi-mobile).
 
 ### Modul 9 — Rating Toko & Komplain (Raihan)
 
