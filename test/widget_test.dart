@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/session.dart';
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/core/widgets/component_gallery.dart';
@@ -30,6 +34,8 @@ void main() {
   setUp(() {
     currentRole.value = Role.pembeli;
     themeMode.value = ThemeMode.light;
+    SharedPreferences.setMockInitialValues({});
+    ApiService.instance.client = MockClient((_) async => http.Response('{"detail":"x"}', 403));
   });
 
   testWidgets('pembeli: tab, toggle peta/daftar, halaman ulasan', (tester) async {
@@ -39,7 +45,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Katalog & Pencarian'), findsOneWidget);
 
-    await _visitTabs(tester, {'Pesanan': 'Pesanan Saya', 'Akun': 'POST /api/auth/login'});
+    await _visitTabs(tester, {'Pesanan': 'Pesanan saya', 'Akun': 'POST /api/auth/login'});
     await _openAndBack(tester, find.text('Ulasan & Komplain saya'), 'Ulasan & Komplain');
   });
 
@@ -48,8 +54,8 @@ void main() {
     await tester.pumpWidget(const HabisinApp());
     await _visitTabs(tester, {
       'Listing': 'Kelola Listing',
-      'Verifikasi': 'Verifikasi Kode',
-      'Pesanan': 'Pesanan Masuk',
+      'Verifikasi': 'Verifikasi kode',
+      'Pesanan': 'Pesanan masuk',
       'Dasbor': 'Dasbor Statistik',
       'Akun': 'POST /api/auth/login',
     });
