@@ -63,6 +63,8 @@ class _PaymentPageState extends State<PaymentPage> {
     final l = o.listing;
     final left = o.payBefore.difference(DateTime.now());
     final late = left.isNegative;
+    // Jawaban bayar sempat hilang: bisa jadi sudah dibayar, jadi tetap boleh cek ke server.
+    final unsure = late && _error != null;
     final countdown = '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}';
 
     return Scaffold(
@@ -71,8 +73,10 @@ class _PaymentPageState extends State<PaymentPage> {
         padding: const EdgeInsets.all(AppSpace.lg),
         children: [
           Text(
-            late
-                ? 'Waktu bayar sudah habis. Porsi dikembalikan ke toko; silakan pesan lagi.'
+            unsure
+                ? 'Waktu bayar sudah habis. Cek dulu apakah pembayaranmu sempat diterima.'
+                : late
+                    ? 'Waktu bayar sudah habis. Porsi dikembalikan ke toko; silakan pesan lagi.'
                 : '${o.quantity} porsi ditahan sampai ${clock(o.payBefore)} · sisa $countdown',
             style: t.bodyMedium?.copyWith(color: late ? c.error : c.textMuted),
           ),
@@ -126,12 +130,15 @@ class _PaymentPageState extends State<PaymentPage> {
         AppButton(
           _paying
               ? 'Memproses…'
-              : _error == null
-                  ? 'Simulasikan pembayaran berhasil'
-                  : 'Coba lagi',
+              : unsure
+                  ? 'Cek status pembayaran'
+                  : _error == null
+                      ? 'Simulasikan pembayaran berhasil'
+                      : 'Coba lagi',
           expand: true,
           loading: _paying,
-          onPressed: late ? null : _pay,
+          // OrderApi.pay membuka tiket bila server sudah mencatatnya dibayar; selain itu pesan server yang tampil.
+          onPressed: late && !unsure ? null : _pay,
         ),
         const SizedBox(height: AppSpace.sm),
         Text('Tiket langsung muncul setelah simulasi. Kamu bisa batalkan sampai ${clock(o.cancelUntil)}.',

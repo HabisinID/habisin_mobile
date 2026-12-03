@@ -40,7 +40,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
     try {
       final page = await OrderApi.partnerOrders(
         status: _filter,
-        pageSize: _pageSize,
+        limit: _pageSize,
         from: iso(_range?.start),
         to: iso(_range?.end),
       );
@@ -202,20 +202,13 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
             message: 'Ubah status atau rentang tanggal untuk melihat pesanan lain.',
           ),
         ...rows,
-        // ponytail: server membatasi 100 per halaman; di atas itu persempit dengan filter tanggal.
-        if (orders.length < _count && _pageSize < 100)
+        if (orders.length < _count)
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
             child: AppButton.secondary('Muat lebih banyak', expand: true, onPressed: () {
               setState(() => _pageSize += 25);
               refresh();
             }),
-          ),
-        if (orders.length < _count && _pageSize >= 100)
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            child: Text('Menampilkan ${orders.length} dari $_count pesanan. Persempit dengan filter tanggal.',
-                style: t.bodySmall),
           ),
       ],
     );

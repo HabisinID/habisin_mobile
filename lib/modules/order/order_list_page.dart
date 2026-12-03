@@ -53,14 +53,16 @@ class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
     _generation++; // abaikan pembacaan yang dimulai sebelum perubahan ini
     setState(() => _busy.add(order.id));
     try {
-      await request();
-      if (mounted) showMessage(context, done);
-    } on ApiException catch (e) {
-      if (mounted) showMessage(context, e.message);
+      try {
+        await request();
+        if (mounted) showMessage(context, done);
+      } on ApiException catch (e) {
+        if (mounted) showMessage(context, e.message);
+      }
+      if (mounted) await refresh();
+    } finally {
+      if (mounted) setState(() => _busy.remove(order.id));
     }
-    if (!mounted) return;
-    await refresh();
-    if (mounted) setState(() => _busy.remove(order.id));
   }
 
   Future<bool> _confirm(String title, String message, String action) async =>

@@ -49,6 +49,7 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
     try {
       final fresh = await OrderApi.get(_order.id);
       // Jawaban lama tidak boleh menimpa pembatalan yang lebih baru.
+      if (fresh.status != OrderStatus.paid) await TicketCache.drop(fresh.id);
       if (!mounted || read != _latestRead) return;
       setState(() {
         _order = fresh;
@@ -72,6 +73,7 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
     });
     try {
       final cancelled = await OrderApi.cancel(_order.id);
+      await TicketCache.drop(cancelled.id);
       if (!mounted) return;
       _latestRead++;
       setState(() {
