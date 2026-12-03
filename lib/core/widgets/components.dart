@@ -5,6 +5,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../routes.dart';
+import '../services/api_service.dart';
 import '../theme.dart';
 
 /// Format rupiah tanpa desimal: 8000 → `Rp8.000`.
@@ -593,6 +595,58 @@ class StateView extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Snackbar singkat; menggantikan snackbar sebelumnya.
+void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(message)));
+
+/// Gagal memuat: ajakan masuk bila server menolak sesi, selain itu coba lagi.
+class LoadError extends StatelessWidget {
+  const LoadError(this.error, {super.key, required this.onRetry});
+
+  final ApiException error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!error.needsLogin) return StateView.error(message: error.message, onAction: onRetry);
+    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain (mis. mitra belum disetujui) dipakai apa adanya.
+    final anonymous = error.message.startsWith('Authentication credentials');
+    return StateView(
+      icon: Icons.lock_outline,
+      title: anonymous ? 'Masuk dulu, ya' : 'Akses ditolak',
+      message: anonymous ? 'Halaman ini butuh akun HABISIN.' : error.message,
+      action: 'Masuk',
+      onAction: () async {
+        await Navigator.pushNamed(context, AppRoutes.login);
+        onRetry();
+      },
+    );
+  }
+}
+
+/// Pita pesan error inline.
+class ErrorBand extends StatelessWidget {
+  const ErrorBand(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: AppSpace.md),
+        padding: const EdgeInsets.all(AppSpace.md),
+        decoration: BoxDecoration(color: c.errorTint, borderRadius: BorderRadius.circular(AppRadius.sm)),
+        child: Text(message, style: TextStyle(color: c.error, fontWeight: FontWeight.w600)),
       ),
     );
   }
