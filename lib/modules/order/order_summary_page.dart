@@ -77,7 +77,14 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
         } else {
           // Porsi yang sudah dipegang pesanan ini tetap boleh dipakai.
           _freeLeft = policy.remainingFree + fresh.quantity;
+          // Yang tidak diubah di sini ikut server; yang diubah dipertahankan tetapi tetap dalam batas baru.
+          final old = _order!;
+          final keepQuantity = _quantity != old.quantity;
+          final keepNote = _note.text.trim() != old.note;
           _adopt(fresh);
+          if (!keepQuantity) _quantity = fresh.quantity;
+          if (!keepNote) _note.text = fresh.note;
+          if (_quantity > _max!) _quantity = _max!;
         }
       });
     } on ApiException catch (e) {
