@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -154,6 +155,16 @@ void main() {
     expect((await TicketCache.load()).single.id, 34);
     _backend((_, _) => (403, {'detail': 'Authentication credentials were not provided.'}));
     await expectLater(OrderApi.list(), throwsA(isA<ApiException>()));
+    expect(await TicketCache.load(), isEmpty);
+  });
+
+  test('logout saat daftar sedang dimuat: tiket akun lama tidak tersimpan lagi', () async {
+    final reply = Completer<http.Response>();
+    ApiService.instance.client = MockClient((_) => reply.future);
+    final pending = OrderApi.list();
+    await TicketCache.clear();
+    reply.complete(http.Response(jsonEncode([_order(status: 'paid')]), 200));
+    await pending;
     expect(await TicketCache.load(), isEmpty);
   });
 
