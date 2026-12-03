@@ -21,7 +21,11 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
   DateTime? _undoUntil;
   Timer? _undoTimer;
 
-  int? get waiting => result?.waiting ?? data?.waiting;
+  /// Jumlah menunggu dari jawaban yang paling akhir tiba, entah daftar terakhir atau aksi kasir.
+  int? waiting;
+
+  /// Naik saat [clear]/[dispose]: jawaban aksi yang dimulai sebelumnya diabaikan.
+  int _action = 0;
 
   int get undoLeft {
     final until = _undoUntil;
@@ -30,13 +34,12 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
   }
 
   @override
-  Future<({List<VerificationEntry> entries, int waiting})> fetch() async {
-    try {
-      return await VerificationApi.recent();
-    } on ApiException catch (e) {
-      if (e.needsLogin) data = null;
-      rethrow;
-    }
+  Future<({List<VerificationEntry> entries, int waiting})> fetch() => VerificationApi.recent();
+
+  @override
+  void commit(({List<VerificationEntry> entries, int waiting}) result) {
+    data = result;
+    waiting = result.waiting;
   }
 
   Future<void> check(String code) => _run(() => VerificationApi.check(code));
@@ -45,23 +48,31 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
 
   Future<void> _run(Future<VerifyResult> Function() request, {bool undo = false}) async {
     if (busy) return;
+    final action = _action;
     busy = true;
     actionError = null;
     notifyListeners();
     try {
-      final r = result = await request();
+      final r = await request();
+      if (action != _action) return;
+      result = r;
+      waiting = r.waiting;
       if (r.outcome == Outcome.handedOver || undo) _stopUndo();
       if (r.outcome == Outcome.handedOver) {
         handed = r;
         _startUndo();
       }
     } on ApiException catch (e) {
+      if (action != _action) return;
       actionError = e.message;
     } finally {
-      busy = false;
-      notifyListeners();
+      if (action == _action) {
+        busy = false;
+        notifyListeners();
+      }
     }
-    await load(); // Verifikasi terakhir & jumlah menunggu ikut berubah
+    // Tidak ditunggu: halaman langsung menyesuaikan kotak kode, jadi ketikan selama memuat tidak terhapus.
+    if (action == _action) load(); // Verifikasi terakhir & jumlah menunggu ikut berubah
   }
 
   /// Mengetik kode baru mengosongkan hasil lama, kecuali Urungkan yang masih berjalan.
@@ -96,6 +107,8 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
 
   @override
   void clear() {
+    _action++;
+    waiting = null;
     _stopUndo();
     result = null;
     actionError = null;
@@ -105,6 +118,7 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
 
   @override
   void dispose() {
+    _action++;
     _stopUndo();
     super.dispose();
   }
