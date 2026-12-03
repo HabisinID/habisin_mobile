@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/state.dart';
 import 'package:habisin_mobile/core/theme.dart';
+import 'package:habisin_mobile/core/widgets/components.dart';
 import 'package:habisin_mobile/modules/catalog/models/listing.dart';
 import 'package:habisin_mobile/modules/order/models/reservation.dart';
 import 'package:habisin_mobile/modules/order/order_api.dart';
@@ -95,8 +96,8 @@ void _backend((int, Object?) Function(String route, Map<String, dynamic> body) h
 
 const _policy = {'remaining_free_portions': 2, 'max_quantity': 4, 'reason': ''};
 
-Future<void> _pump(WidgetTester tester, Widget page, {ThemeData? theme}) async {
-  tester.view.physicalSize = const Size(390, 844);
+Future<void> _pump(WidgetTester tester, Widget page, {ThemeData? theme, Size size = const Size(390, 844)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(AppProviders(
@@ -256,6 +257,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('"B" tidak dipakai di kode HABISIN'), findsOneWidget);
     expect(_log.where((r) => r.startsWith('POST')), isEmpty);
+  });
+
+  testWidgets('tablet: tiket dua kolom, ponsel satu kolom', (tester) async {
+    _backend((route, _) => (200, route == 'GET reservations' ? [] : _order(status: 'paid')));
+    double? receiptLeft() => tester.getTopLeft(find.text('HABISIN · STRUK AMBIL')).dx;
+    double? headingLeft() => tester.getTopLeft(find.text('Pesanan HBS-34')).dx;
+    await _pump(tester, TicketPage(Reservation.fromJson(_order(status: 'paid'))));
+    expect(receiptLeft()! > headingLeft()!, isTrue, reason: 'ponsel: struk menjorok di dalam panel, satu kolom');
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, TicketPage(Reservation.fromJson(_order(status: 'paid'))), size: const Size(1024, 768));
+    expect(headingLeft()! > receiptLeft()! + 300, isTrue, reason: 'tablet: status di kolom kanan struk');
+  });
+
+  testWidgets('reduce motion: kotak kode tidak bergetar', (tester) async {
+    _backend((route, _) => route.startsWith('POST')
+        ? (200, _verify('not_found', order: false))
+        : (200, {'results': [], 'waiting': 0}));
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7K49');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final shifted = tester.widgetList<Transform>(
+        find.descendant(of: find.byType(Shake), matching: find.byType(Transform)));
+    expect(shifted.every((t) => t.transform.getTranslation().x == 0), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Tidak ditemukan'), findsOneWidget);
   });
 
   testWidgets('ubah pesanan pending mengirim PATCH', (tester) async {
@@ -447,8 +476,13 @@ void main() {
     expect(_log, contains('POST partner/reservations/34/cancel {"reason":"Roti habis"}'));
   });
 
-  for (final (name, theme) in [('terang', AppTheme.light), ('gelap', AppTheme.dark)]) {
-    testWidgets('semua layar tanpa overflow di 390 px (tema $name)', (tester) async {
+  for (final (name, theme, size) in [
+    ('ponsel terang', AppTheme.light, const Size(390, 844)),
+    ('ponsel gelap', AppTheme.dark, const Size(390, 844)),
+    ('tablet terang', AppTheme.light, const Size(1024, 768)),
+    ('tablet gelap', AppTheme.dark, const Size(1024, 768)),
+  ]) {
+    testWidgets('semua layar tanpa overflow ($name)', (tester) async {
       final orders = [
         for (final (i, s) in ['pending', 'paid', 'picked_up', 'cancelled', 'expired'].indexed) _order(id: i + 1, status: s)
       ];
@@ -468,13 +502,13 @@ void main() {
         const CashierPage(),
       ].indexed) {
         await tester.pumpWidget(const SizedBox());
-        await _pump(tester, page, theme: theme);
+        await _pump(tester, page, theme: theme, size: size);
         if (page is CashierPage) {
           await tester.enterText(find.byKey(const Key('code-input')), 'H7K49');
           await tester.pumpAndSettle();
         }
         if (const bool.fromEnvironment('SHOTS')) {
-          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name-$i.png'));
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/${name.replaceAll(' ', '-')}-$i.png'));
         }
         expect(tester.takeException(), isNull, reason: '$page');
       }

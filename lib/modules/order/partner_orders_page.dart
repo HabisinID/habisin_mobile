@@ -18,12 +18,7 @@ class PartnerOrdersPage extends StatefulWidget {
 }
 
 class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh {
-  static const _filters = {
-    'paid': 'Perlu diambil',
-    'pending': 'Menunggu bayar',
-    'all': 'Semua',
-    'history': 'Riwayat',
-  };
+  static const _filters = {'paid': 'Perlu diambil', 'pending': 'Menunggu bayar', 'all': 'Semua', 'history': 'Riwayat'};
 
   @override
   Future<void> refresh() => context.read<PartnerOrderStore>().load();
@@ -57,7 +52,10 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) => Scaffold(appBar: AppBar(title: const Text('Verifikasi')), body: const CashierPage()),
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Verifikasi')),
+            body: const CashierPage(),
+          ),
         ),
       );
     } else if (action == 'cancelled') {
@@ -78,55 +76,68 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
     final orders = store.data?.orders;
     final counts = store.data?.counts ?? const {};
     final error = store.error;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Pesanan masuk', style: t.titleLarge),
-                    Text('${counts['paid'] ?? 0} menunggu · ${counts['picked_up'] ?? 0} sudah diambil',
-                        style: t.bodySmall),
+    // Tablet: daftar satu kolom tetap enak dibaca, tidak melebar ke seluruh layar.
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Pesanan masuk', style: t.titleLarge),
+                        Text(
+                          '${counts['paid'] ?? 0} menunggu · ${counts['picked_up'] ?? 0} sudah diambil',
+                          style: t.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _pickRange,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text(_rangeLabel(store.range)),
+                  ),
+                  if (store.range != null)
+                    IconButton(
+                      tooltip: 'Hapus filter tanggal',
+                      onPressed: () => store.setFilter(clearRange: true),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
+              child: Row(
+                children: [
+                  for (final MapEntry(:key, :value) in _filters.entries) ...[
+                    AppChip(
+                      value,
+                      selected: key == store.status,
+                      onSelected: (_) => store.setFilter(status: key),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
                   ],
-                ),
+                ],
               ),
-              TextButton.icon(
-                onPressed: _pickRange,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_rangeLabel(store.range)),
-              ),
-              if (store.range != null)
-                IconButton(
-                  tooltip: 'Hapus filter tanggal',
-                  onPressed: () => store.setFilter(clearRange: true),
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: orders == null
+                  ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
+                  : RefreshIndicator(onRefresh: refresh, child: _list(context, store, orders)),
+            ),
+          ],
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
-          child: Row(
-            children: [
-              for (final MapEntry(:key, :value) in _filters.entries) ...[
-                AppChip(value, selected: key == store.status, onSelected: (_) => store.setFilter(status: key)),
-                const SizedBox(width: AppSpace.sm),
-              ],
-            ],
-          ),
-        ),
-        Expanded(
-          child: orders == null
-              ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
-              : RefreshIndicator(onRefresh: refresh, child: _list(context, store, orders)),
-        ),
-      ],
+      ),
     );
   }
 
@@ -139,10 +150,12 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
     for (final o in orders) {
       final label = relativeDay(o.deadline);
       if (label != day) {
-        rows.add(Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
-          child: Text(label, style: t.titleMedium),
-        ));
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
+            child: Text(label, style: t.titleMedium),
+          ),
+        );
         day = label;
       }
       rows.add(_OrderRow(o, onTap: () => _openDetail(o)));
@@ -166,14 +179,20 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
         if (store.canLoadMore)
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
-            child: AppButton.secondary('Muat lebih banyak',
-                expand: true, loading: store.loading, onPressed: store.loadMore),
+            child: AppButton.secondary(
+              'Muat lebih banyak',
+              expand: true,
+              loading: store.loading,
+              onPressed: store.loadMore,
+            ),
           )
         else if (orders.length < count)
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
-            child: Text('Menampilkan ${orders.length} dari $count pesanan. Persempit dengan filter tanggal.',
-                style: t.bodySmall),
+            child: Text(
+              'Menampilkan ${orders.length} dari $count pesanan. Persempit dengan filter tanggal.',
+              style: t.bodySmall,
+            ),
           ),
       ],
     );
@@ -207,7 +226,9 @@ class _OrderRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.divider)),
+          ),
           child: Row(
             children: [
               SizedBox(
@@ -216,11 +237,14 @@ class _OrderRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(clock(o.deadline), style: AppText.mono.copyWith(fontWeight: FontWeight.w700)),
-                    Text(time,
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: urgent ? FontWeight.w700 : null,
-                            color: urgent ? c.urgencyText : c.textMuted)),
+                    Text(
+                      time,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: urgent ? FontWeight.w700 : null,
+                        color: urgent ? c.urgencyText : c.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -228,8 +252,10 @@ class _OrderRow extends StatelessWidget {
                 child: CircleAvatar(
                   radius: 18,
                   backgroundColor: c.primaryTint,
-                  child: Text(initials.toUpperCase(),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.primary)),
+                  child: Text(
+                    initials.toUpperCase(),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.primary),
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpace.md),
@@ -238,14 +264,13 @@ class _OrderRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(o.buyerName, style: t.labelMedium),
-                    Text('${o.quantity}× ${o.listing.name} · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
-                        style: t.bodySmall),
+                    Text(
+                      '${o.quantity}× ${o.listing.name} · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
+                      style: t.bodySmall,
+                    ),
                     if (o.note.isNotEmpty)
                       Text('Catatan: ${o.note}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
-                    if (o.status != OrderStatus.paid) ...[
-                      const SizedBox(height: AppSpace.xs),
-                      StatusBadge(o.status),
-                    ],
+                    if (o.status != OrderStatus.paid) ...[const SizedBox(height: AppSpace.xs), StatusBadge(o.status)],
                   ],
                 ),
               ),
@@ -315,8 +340,7 @@ class _OrderSheetState extends State<_OrderSheet> {
     final canCancel = o.isActive && DateTime.now().isBefore(o.deadline);
     final cancelText = cancellationText(o);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          AppSpace.lg, 0, AppSpace.lg, AppSpace.lg + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg + MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -366,17 +390,27 @@ class _OrderSheetState extends State<_OrderSheet> {
                 const SizedBox(height: AppSpace.sm),
                 AppButton.destructive('Kirim pembatalan', expand: true, loading: _busy, onPressed: _submit),
                 const SizedBox(height: AppSpace.sm),
-                AppButton.secondary('Kembali',
-                    expand: true, onPressed: _busy ? null : () => setState(() => _cancelling = false)),
+                AppButton.secondary(
+                  'Kembali',
+                  expand: true,
+                  onPressed: _busy ? null : () => setState(() => _cancelling = false),
+                ),
               ] else ...[
                 if (o.status == OrderStatus.paid && canCancel) ...[
-                  AppButton('Verifikasi kode',
-                      icon: Icons.qr_code_scanner, expand: true, onPressed: () => Navigator.pop(context, 'verify')),
+                  AppButton(
+                    'Verifikasi kode',
+                    icon: Icons.qr_code_scanner,
+                    expand: true,
+                    onPressed: () => Navigator.pop(context, 'verify'),
+                  ),
                   const SizedBox(height: AppSpace.sm),
                 ],
                 if (canCancel)
-                  AppButton.secondary('Batalkan pesanan',
-                      expand: true, onPressed: () => setState(() => _cancelling = true)),
+                  AppButton.secondary(
+                    'Batalkan pesanan',
+                    expand: true,
+                    onPressed: () => setState(() => _cancelling = true),
+                  ),
               ],
             ],
           ),

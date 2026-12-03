@@ -3,6 +3,8 @@
 /// Lihat semuanya di halaman Akun → "Galeri komponen".
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -672,4 +674,90 @@ class ErrorBand extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Mulai lebar ini (tablet, ponsel landscape) halaman memakai dua kolom.
+const wideBreakpoint = 720.0;
+
+/// Durasi animasi; nol bila pengguna mematikan animasi di setelan aksesibilitas sistem.
+Duration motion(BuildContext context, [int milliseconds = 250]) =>
+    MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: milliseconds);
+
+/// Satu daftar gulir di ponsel; dua kolom yang digulir terpisah di layar lebar.
+/// [narrow] mengatur urutan di ponsel bila berbeda dari [left] lalu [right].
+class ResponsiveColumns extends StatelessWidget {
+  const ResponsiveColumns({
+    super.key,
+    required this.left,
+    required this.right,
+    this.narrow,
+    this.rightWidth = 380,
+    this.padding = const EdgeInsets.all(AppSpace.lg),
+  });
+
+  final List<Widget> left, right;
+  final List<Widget>? narrow;
+  final double rightWidth;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        ListView list(List<Widget> children) =>
+            ListView(physics: const AlwaysScrollableScrollPhysics(), padding: padding, children: children);
+        if (box.maxWidth < wideBreakpoint) return list(narrow ?? [...left, ...right]);
+        return Align(
+          alignment: Alignment.topCenter,
+          // Batas lebar: baris teks tidak terlalu panjang di tablet besar.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: list(left)),
+                SizedBox(width: rightWidth, child: list(right)),
+              ],
+            ),
+          ),
+        );
+      });
+}
+
+/// Menggetarkan [child] setiap [trigger] berganti ke nilai bukan-null (mis. kode ditolak).
+class Shake extends StatefulWidget {
+  const Shake({super.key, required this.trigger, required this.child});
+
+  final Object? trigger;
+  final Widget child;
+
+  @override
+  State<Shake> createState() => _ShakeState();
+}
+
+class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+
+  @override
+  void didUpdateWidget(Shake old) {
+    super.didUpdateWidget(old);
+    if (widget.trigger != null && widget.trigger != old.trigger && !MediaQuery.disableAnimationsOf(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        child: widget.child,
+        builder: (context, child) {
+          final t = _controller.value;
+          // Tiga ayunan yang makin kecil.
+          return Transform.translate(offset: Offset(math.sin(t * math.pi * 6) * 8 * (1 - t), 0), child: child);
+        },
+      );
 }

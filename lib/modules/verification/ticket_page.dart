@@ -13,10 +13,10 @@ import '../order/order_ui.dart';
 
 /// Buka tiket setelah bayar; tombol kembali langsung ke beranda, bukan ke halaman bayar.
 void openTicket(BuildContext context, Reservation order) => Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute<void>(builder: (_) => TicketPage(order)),
-      (route) => route.isFirst,
-    );
+  context,
+  MaterialPageRoute<void>(builder: (_) => TicketPage(order)),
+  (route) => route.isFirst,
+);
 
 /// Tiket digital pembeli (Modul 8, desain 6a–6g).
 class TicketPage extends StatefulWidget {
@@ -125,89 +125,106 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
       OrderStatus.pickedUp =>
         'Diserahkan kasir ${l.store}. Terima kasih sudah menyelamatkan ${o.quantity} porsi dari terbuang.',
       OrderStatus.cancelled => '${o.quantity} porsi sudah kembali ke ${l.store}.',
-      OrderStatus.expired => o.paidAt == null
-          ? 'Pesanan tidak dibayar tepat waktu. ${o.quantity} porsi sudah kembali ke ${l.store}.'
-          : 'Pesanan tidak diambil. ${o.quantity} porsi sudah kembali ke ${l.store}.',
+      OrderStatus.expired =>
+        o.paidAt == null
+            ? 'Pesanan tidak dibayar tepat waktu. ${o.quantity} porsi sudah kembali ke ${l.store}.'
+            : 'Pesanan tidak diambil. ${o.quantity} porsi sudah kembali ke ${l.store}.',
       _ => 'Pesanan disimpan kasir sampai ${clock(o.deadline)}. Lewat dari itu, porsi kembali ke toko.',
     };
+
+    final status = <Widget>[
+      if (_offline)
+        Container(
+          margin: const EdgeInsets.only(bottom: AppSpace.md),
+          padding: const EdgeInsets.all(AppSpace.md),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(AppRadius.sm)),
+          child: Row(
+            children: [
+              Icon(Icons.wifi_off, size: 18, color: c.textMuted),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  'Kamu sedang offline. Tiket tersimpan di perangkat dan tetap bisa dipakai.',
+                  style: t.labelMedium,
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (_error != null) ErrorBand(_error!),
+      Text('Pesanan ${o.number}', style: t.bodySmall),
+      const SizedBox(height: AppSpace.sm),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: StatusBadge(o.status, label: badge),
+      ),
+      const SizedBox(height: AppSpace.sm),
+      Text(heading, style: t.headlineSmall?.copyWith(fontSize: 26, fontWeight: FontWeight.w800)),
+      if (paid) ...[
+        const SizedBox(height: AppSpace.sm),
+        Align(alignment: Alignment.centerLeft, child: Countdown.fromDuration(left)),
+        const SizedBox(height: AppSpace.md),
+        LinearProgressIndicator(
+          // Sumbu 3 px: penuh = 4 jam sebelum batas ambil.
+          value: (left.inSeconds / const Duration(hours: 4).inSeconds).clamp(0.0, 1.0),
+          minHeight: 3,
+          color: urgent ? c.urgency : c.primary,
+        ),
+      ],
+      const SizedBox(height: AppSpace.lg),
+      if (paid || o.status == OrderStatus.pickedUp) ...[
+        _Timeline(o, now: now, urgent: urgent),
+        const SizedBox(height: AppSpace.md),
+      ],
+      Text(summary, style: t.bodySmall),
+      if (cancelText != null) ...[
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          cancelText,
+          style: TextStyle(color: c.error, fontWeight: FontWeight.w600),
+        ),
+      ],
+      const SizedBox(height: AppSpace.lg),
+    ];
+    // Kunci per status: QR berganti ke "Sudah dipakai" dengan cross-fade, bukan meloncat.
+    final receipt = AnimatedSwitcher(
+      duration: motion(context, 400),
+      child: _Receipt(o, key: ValueKey(o.status)),
+    );
+    final rest = <Widget>[
+      const SizedBox(height: AppSpace.xl),
+      const Overline('Lokasi ambil'),
+      const SizedBox(height: AppSpace.xs),
+      Text(l.store, style: t.titleMedium),
+      Text(l.address, style: t.bodyMedium),
+      if ((l.storeSummary?.landmark ?? '').isNotEmpty) Text('Patokan: ${l.storeSummary!.landmark}', style: t.bodySmall),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: _openRoute,
+          icon: const Icon(Icons.near_me_outlined),
+          label: const Text('Buka rute · aplikasi peta'),
+        ),
+      ),
+      if (paid) ...[const Divider(height: AppSpace.xxl), _cancelSection(context, o, now)],
+      if (o.status == OrderStatus.pickedUp) ...[
+        const Divider(height: AppSpace.xxl),
+        Text('Bagaimana makanannya?', style: t.titleLarge),
+        const SizedBox(height: AppSpace.sm),
+        AppButton('Tulis ulasan', expand: true, onPressed: () => Navigator.pushNamed(context, AppRoutes.review)),
+      ],
+    ];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Tiket')),
       body: RefreshIndicator(
         onRefresh: refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(AppSpace.lg),
-          children: [
-            if (_offline)
-              Container(
-                margin: const EdgeInsets.only(bottom: AppSpace.md),
-                padding: const EdgeInsets.all(AppSpace.md),
-                decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(AppRadius.sm)),
-                child: Row(
-                  children: [
-                    Icon(Icons.wifi_off, size: 18, color: c.textMuted),
-                    const SizedBox(width: AppSpace.sm),
-                    Expanded(
-                      child: Text('Kamu sedang offline. Tiket tersimpan di perangkat dan tetap bisa dipakai.',
-                          style: t.labelMedium),
-                    ),
-                  ],
-                ),
-              ),
-            if (_error != null) ErrorBand(_error!),
-            Text('Pesanan ${o.number}', style: t.bodySmall),
-            const SizedBox(height: AppSpace.sm),
-            Align(alignment: Alignment.centerLeft, child: StatusBadge(o.status, label: badge)),
-            const SizedBox(height: AppSpace.sm),
-            Text(heading, style: t.headlineSmall?.copyWith(fontSize: 26, fontWeight: FontWeight.w800)),
-            if (paid) ...[
-              const SizedBox(height: AppSpace.sm),
-              Align(alignment: Alignment.centerLeft, child: Countdown.fromDuration(left)),
-              const SizedBox(height: AppSpace.md),
-              LinearProgressIndicator(
-                // Sumbu 3 px: penuh = 4 jam sebelum batas ambil.
-                value: (left.inSeconds / const Duration(hours: 4).inSeconds).clamp(0.0, 1.0),
-                minHeight: 3,
-                color: urgent ? c.urgency : c.primary,
-              ),
-            ],
-            const SizedBox(height: AppSpace.lg),
-            if (paid || o.status == OrderStatus.pickedUp) ...[
-              _Timeline(o, now: now, urgent: urgent),
-              const SizedBox(height: AppSpace.md),
-            ],
-            Text(summary, style: t.bodySmall),
-            if (cancelText != null) ...[
-              const SizedBox(height: AppSpace.sm),
-              Text(cancelText, style: TextStyle(color: c.error, fontWeight: FontWeight.w600)),
-            ],
-            const SizedBox(height: AppSpace.lg),
-            _Receipt(o),
-            const SizedBox(height: AppSpace.xl),
-            const Overline('Lokasi ambil'),
-            const SizedBox(height: AppSpace.xs),
-            Text(l.store, style: t.titleMedium),
-            Text(l.address, style: t.bodyMedium),
-            if ((l.storeSummary?.landmark ?? '').isNotEmpty)
-              Text('Patokan: ${l.storeSummary!.landmark}', style: t.bodySmall),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _openRoute,
-                icon: const Icon(Icons.near_me_outlined),
-                label: const Text('Buka rute · aplikasi peta'),
-              ),
-            ),
-            if (paid) ...[const Divider(height: AppSpace.xxl), _cancelSection(context, o, now)],
-            if (o.status == OrderStatus.pickedUp) ...[
-              const Divider(height: AppSpace.xxl),
-              Text('Bagaimana makanannya?', style: t.titleLarge),
-              const SizedBox(height: AppSpace.sm),
-              AppButton('Tulis ulasan',
-                  expand: true, onPressed: () => Navigator.pushNamed(context, AppRoutes.review)),
-            ],
-          ],
+        // Ponsel: status → struk → lokasi. Tablet: struk di kiri, sisanya di kanan (desain desktop).
+        child: ResponsiveColumns(
+          narrow: [...status, receipt, ...rest],
+          left: [receipt],
+          right: [...status, ...rest],
+          rightWidth: 420,
         ),
       ),
     );
@@ -217,8 +234,10 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     if (!o.canCancel(now)) {
-      return Text('Pembatalan ditutup pukul ${clock(o.cancelUntil)} (30 menit sebelum batas ambil).',
-          style: t.bodySmall);
+      return Text(
+        'Pembatalan ditutup pukul ${clock(o.cancelUntil)} (30 menit sebelum batas ambil).',
+        style: t.bodySmall,
+      );
     }
     if (!_confirming) {
       return Column(
@@ -242,14 +261,19 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Batalkan pesanan? ${o.quantity} porsi akan dikembalikan ke toko.', style: t.titleMedium),
-          Text('Kode ${TicketStrip.formatCode(o.code)} tidak bisa dipakai lagi setelah dibatalkan.',
-              style: t.bodySmall),
+          Text(
+            'Kode ${TicketStrip.formatCode(o.code)} tidak bisa dipakai lagi setelah dibatalkan.',
+            style: t.bodySmall,
+          ),
           const SizedBox(height: AppSpace.md),
           Row(
             children: [
               Expanded(
-                child: AppButton.secondary('Tidak jadi',
-                    expand: true, onPressed: _busy ? null : () => setState(() => _confirming = false)),
+                child: AppButton.secondary(
+                  'Tidak jadi',
+                  expand: true,
+                  onPressed: _busy ? null : () => setState(() => _confirming = false),
+                ),
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
@@ -307,7 +331,7 @@ class _Timeline extends StatelessWidget {
 
 /// Struk ambil. Seperti kertas, selalu putih di kedua tema agar QR tetap terbaca.
 class _Receipt extends StatelessWidget {
-  const _Receipt(this.o);
+  const _Receipt(this.o, {super.key});
 
   final Reservation o;
 
@@ -331,16 +355,16 @@ class _Receipt extends StatelessWidget {
       decoration: BoxDecoration(color: c.inverseSurface, borderRadius: BorderRadius.circular(16)),
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: paid || used ? c.surface : c.surface2,
-          borderRadius: BorderRadius.circular(4),
-        ),
+        decoration: BoxDecoration(color: paid || used ? c.surface : c.surface2, borderRadius: BorderRadius.circular(4)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Overline('HABISIN · Struk ambil', color: c.textMuted),
             const SizedBox(height: AppSpace.sm),
-            Text(l.store, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.text)),
+            Text(
+              l.store,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.text),
+            ),
             Text(l.address, style: muted),
             const SizedBox(height: AppSpace.md),
             Overline('Kode ambil', color: c.textMuted),
@@ -362,7 +386,10 @@ class _Receipt extends StatelessWidget {
                   Container(
                     width: 144,
                     height: 144,
-                    decoration: BoxDecoration(color: c.surface2, border: Border.all(color: c.divider)),
+                    decoration: BoxDecoration(
+                      color: c.surface2,
+                      border: Border.all(color: c.divider),
+                    ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -389,18 +416,20 @@ class _Receipt extends StatelessWidget {
             Text(note, style: muted),
             Divider(height: AppSpace.xl, color: c.border),
             Overline('Ambil · ${relativeDay(o.deadline)}', color: c.textMuted),
-            Text(pickupWindow(o.pickupStart, o.deadline),
-                style: AppText.mono.copyWith(fontSize: 24, fontWeight: FontWeight.w700, color: c.text)),
+            Text(
+              pickupWindow(o.pickupStart, o.deadline),
+              style: AppText.mono.copyWith(fontSize: 24, fontWeight: FontWeight.w700, color: c.text),
+            ),
             const SizedBox(height: AppSpace.sm),
             Leader(l.name, '${o.quantity} porsi', color: c.text),
-            Leader(o.paidAt == null ? 'Total' : 'Dibayar (simulasi)', o.isFree ? 'Gratis' : rupiah(o.total),
-                color: c.text),
+            Leader(
+              o.paidAt == null ? 'Total' : 'Dibayar (simulasi)',
+              o.isFree ? 'Gratis' : rupiah(o.total),
+              color: c.text,
+            ),
             if (o.saved > 0) Leader('Hemat', rupiah(o.saved), color: c.text),
             Leader('No. pesanan', o.number, color: c.text),
-            if (o.note.isNotEmpty) ...[
-              const SizedBox(height: AppSpace.sm),
-              Text('Catatan: ${o.note}', style: muted),
-            ],
+            if (o.note.isNotEmpty) ...[const SizedBox(height: AppSpace.sm), Text('Catatan: ${o.note}', style: muted)],
             if (o.paidAt != null) ...[
               const SizedBox(height: AppSpace.sm),
               Text('Dibayar ${clock(o.paidAt!)} WIB', style: muted),

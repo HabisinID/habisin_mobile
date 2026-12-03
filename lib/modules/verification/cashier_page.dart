@@ -25,6 +25,9 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   /// Karakter terakhir yang ditolak kotak kode; null = tidak ada peringatan.
   String? _rejected;
 
+  /// Bertambah tiap kali kotak kode perlu digetarkan (karakter atau kode ditolak).
+  int _shakes = 0;
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +55,7 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     if (!mounted || store.actionError != null || result == null) return;
     // Diserahkan: kotak kosong untuk kode berikutnya. Selain itu kode tetap terlihat.
     _code.text = result.outcome == Outcome.handedOver ? '' : result.code;
+    if (result.outcome != Outcome.match && result.outcome != Outcome.handedOver) setState(() => _shakes++);
     HapticFeedback.mediumImpact();
   }
 
@@ -100,69 +104,97 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(padding: const EdgeInsets.all(AppSpace.lg), child: header),
-          Expanded(
-            child: loadError == null ? loadingView : LoadError(loadError, onRetry: refresh),
-          ),
+          Expanded(child: loadError == null ? loadingView : LoadError(loadError, onRetry: refresh)),
         ],
       );
     }
+    final input = <Widget>[
+      header,
+      const SizedBox(height: AppSpace.md),
+      if (loadError != null) ErrorBand(loadError.message),
+      Shake(
+        trigger: _shakes == 0 ? null : _shakes,
+        child: _CodePanel(
+          controller: _code,
+          focusNode: _focus,
+          enabled: !busy,
+          outcome: result?.outcome,
+          onChanged: _onChanged,
+          onRejected: (chars) => setState(() {
+            _rejected = chars.isEmpty ? null : chars;
+            if (chars.isNotEmpty) _shakes++;
+          }),
+        ),
+      ),
+      if (_rejected != null)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.sm),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              '"$_rejected" tidak dipakai di kode HABISIN. Kode hanya berisi huruf dan angka berikut: '
+              '${codeAlphabet.split('').join(' ')}.',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.of(context).error),
+            ),
+          ),
+        ),
+      const SizedBox(height: AppSpace.md),
+      AppButton.secondary(
+        'Pindai QR (kamera)',
+        icon: Icons.qr_code_scanner,
+        expand: true,
+        onPressed: busy ? null : _scan,
+      ),
+      const SizedBox(height: AppSpace.lg),
+      if (busy) const LinearProgressIndicator(minHeight: 3),
+      if (store.actionError != null) ...[
+        ErrorBand(store.actionError!),
+        if (_code.text.length == 5 && result == null)
+          AppButton.secondary('Cek lagi', expand: true, onPressed: busy ? null : () => _check(_code.text)),
+      ],
+      // Hasil baru masuk dengan fade + geser sedikit dari bawah.
+      AnimatedSwitcher(
+        duration: motion(context),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.05), end: Offset.zero).animate(animation),
+            child: child,
+          ),
+        ),
+        child: result != null
+            ? _ResultPanel(
+                result,
+                key: ValueKey((result.outcome, result.code)),
+                busy: busy,
+                undoLeft: store.undoLeft,
+                onPickup: () => _run((s) => s.pickup()),
+                onUndo: () => _run((s) => s.undo()),
+                onClear: _clear,
+              )
+            : !busy && store.actionError == null
+            ? Text(
+                'Menunggu kode. Minta pembeli membuka tiketnya di HABISIN.',
+                key: const ValueKey('waiting'),
+                style: t.bodyMedium?.copyWith(color: AppColors.of(context).textMuted),
+              )
+            : const SizedBox.shrink(),
+      ),
+    ];
+    final history = <Widget>[
+      const SizedBox(height: AppSpace.xl),
+      const Overline('Verifikasi terakhir'),
+      const SizedBox(height: AppSpace.sm),
+      if (recent.isEmpty) Text('Belum ada verifikasi.', style: t.bodySmall),
+      for (final e in recent) _RecentRow(e),
+    ];
     return RefreshIndicator(
       onRefresh: refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+      // Tablet: kotak kode & hasil di kiri, Verifikasi terakhir di kanan.
+      child: ResponsiveColumns(
+        left: input,
+        right: history,
         padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.xxxl),
-        children: [
-          header,
-          const SizedBox(height: AppSpace.md),
-          if (loadError != null) ErrorBand(loadError.message),
-          _CodePanel(
-            controller: _code,
-            focusNode: _focus,
-            enabled: !busy,
-            outcome: result?.outcome,
-            onChanged: _onChanged,
-            onRejected: (chars) => setState(() => _rejected = chars.isEmpty ? null : chars),
-          ),
-          if (_rejected != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.sm),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  '"$_rejected" tidak dipakai di kode HABISIN. Kode hanya berisi huruf dan angka berikut: '
-                  '${codeAlphabet.split('').join(' ')}.',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.of(context).error),
-                ),
-              ),
-            ),
-          const SizedBox(height: AppSpace.md),
-          AppButton.secondary('Pindai QR (kamera)',
-              icon: Icons.qr_code_scanner, expand: true, onPressed: busy ? null : _scan),
-          const SizedBox(height: AppSpace.lg),
-          if (busy) const LinearProgressIndicator(minHeight: 3),
-          if (store.actionError != null) ...[
-            ErrorBand(store.actionError!),
-            if (_code.text.length == 5 && result == null)
-              AppButton.secondary('Cek lagi', expand: true, onPressed: busy ? null : () => _check(_code.text)),
-          ],
-          if (result != null)
-            _ResultPanel(
-              result,
-              busy: busy,
-              undoLeft: store.undoLeft,
-              onPickup: () => _run((s) => s.pickup()),
-              onUndo: () => _run((s) => s.undo()),
-              onClear: _clear,
-            )
-          else if (!busy && store.actionError == null)
-            Text('Menunggu kode. Minta pembeli membuka tiketnya di HABISIN.',
-                style: t.bodyMedium?.copyWith(color: AppColors.of(context).textMuted)),
-          const SizedBox(height: AppSpace.xl),
-          const Overline('Verifikasi terakhir'),
-          const SizedBox(height: AppSpace.sm),
-          if (recent.isEmpty) Text('Belum ada verifikasi.', style: t.bodySmall),
-          for (final e in recent) _RecentRow(e),
-        ],
       ),
     );
   }
@@ -208,12 +240,14 @@ class _CodePanel extends StatelessWidget {
               color: rejected && text.length == 5
                   ? AppColors.light.error
                   : active
-                      ? c.sticker
-                      : AppColors.light.divider,
+                  ? c.sticker
+                  : AppColors.light.divider,
             ),
           ),
-          child: Text(i < text.length ? text[i] : '',
-              style: AppText.code.copyWith(fontSize: 28, letterSpacing: 0, color: AppColors.light.text)),
+          child: Text(
+            i < text.length ? text[i] : '',
+            style: AppText.code.copyWith(fontSize: 28, letterSpacing: 0, color: AppColors.light.text),
+          ),
         ),
       );
     }
@@ -224,10 +258,14 @@ class _CodePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Kode ambil dari pembeli',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.onInverse)),
-          Text('5 karakter, otomatis dicek setelah karakter ke-5.',
-              style: TextStyle(fontSize: 12, color: c.onInverse.withValues(alpha: 0.8))),
+          Text(
+            'Kode ambil dari pembeli',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.onInverse),
+          ),
+          Text(
+            '5 karakter, otomatis dicek setelah karakter ke-5.',
+            style: TextStyle(fontSize: 12, color: c.onInverse.withValues(alpha: 0.8)),
+          ),
           const SizedBox(height: AppSpace.md),
           Stack(
             children: [
@@ -237,7 +275,10 @@ class _CodePanel extends StatelessWidget {
                     box(0),
                     box(1),
                     box(2),
-                    Text('·', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.onInverse)),
+                    Text(
+                      '·',
+                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.onInverse),
+                    ),
                     box(3),
                     box(4),
                   ],
@@ -298,13 +339,17 @@ class CodeFormatter extends TextInputFormatter {
     onRejected?.call(rejected); // '' = tidak ada yang ditolak
     if (old.length == 5 && text.length > 5 && text.startsWith(old)) text = text.substring(5);
     if (text.length > 5) text = text.substring(0, 5);
-    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 }
 
 class _ResultPanel extends StatelessWidget {
   const _ResultPanel(
     this.result, {
+    super.key,
     required this.busy,
     required this.undoLeft,
     required this.onPickup,
@@ -325,17 +370,17 @@ class _ResultPanel extends StatelessWidget {
     final (title, icon, color) = switch (result.outcome) {
       Outcome.match => ('Kode cocok', Icons.check_circle_outline, c.success),
       Outcome.handedOver => (
-          'Diserahkan pukul ${clock(o?.pickedUpAt ?? DateTime.now())}',
-          Icons.check_circle_outline,
-          c.success
-        ),
+        'Diserahkan pukul ${clock(o?.pickedUpAt ?? DateTime.now())}',
+        Icons.check_circle_outline,
+        c.success,
+      ),
       Outcome.notFound => ('Tidak ditemukan', Icons.cancel_outlined, c.error),
       Outcome.otherStore => ('Milik toko lain', Icons.storefront_outlined, c.error),
       Outcome.used => (
-          o?.pickedUpAt == null ? 'Sudah dipakai' : 'Sudah dipakai pukul ${clock(o!.pickedUpAt!)}',
-          Icons.warning_amber,
-          c.warning
-        ),
+        o?.pickedUpAt == null ? 'Sudah dipakai' : 'Sudah dipakai pukul ${clock(o!.pickedUpAt!)}',
+        Icons.warning_amber,
+        c.warning,
+      ),
       Outcome.cancelled => ('Pesanan sudah dibatalkan', Icons.block, c.warning),
       Outcome.expired => ('Kode kedaluwarsa', Icons.timer_off_outlined, c.warning),
       Outcome.unpaid => ('Belum dibayar', Icons.schedule, c.warning),
@@ -360,10 +405,15 @@ class _ResultPanel extends StatelessWidget {
                 Icon(icon, color: color),
                 const SizedBox(width: AppSpace.sm),
                 Expanded(
-                  child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color)),
+                  child: Text(
+                    title,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color),
+                  ),
                 ),
-                Text(TicketStrip.formatCode(result.code),
-                    style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+                Text(
+                  TicketStrip.formatCode(result.code),
+                  style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+                ),
               ],
             ),
             const SizedBox(height: AppSpace.sm),
@@ -377,14 +427,21 @@ class _ResultPanel extends StatelessWidget {
               if (result.outcome == Outcome.match)
                 Leader('Dibayar (simulasi)', o.total == 0 ? 'Gratis' : rupiah(o.total)),
               if (result.outcome == Outcome.cancelled) ...[
-                Leader('Dibatalkan oleh', switch (o.cancelledBy) { 'partner' => 'mitra', 'admin' => 'admin', _ => 'pembeli' }),
+                Leader('Dibatalkan oleh', switch (o.cancelledBy) {
+                  'partner' => 'mitra',
+                  'admin' => 'admin',
+                  _ => 'pembeli',
+                }),
                 if (o.cancelledAt != null) Leader('Pukul', clock(o.cancelledAt!)),
                 Leader('Stok listing sekarang', '${o.listingStock} porsi'),
               ],
               Leader('No. pesanan', o.number),
               if (o.note.isNotEmpty) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text('Catatan: ${o.note}', style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
+                Text(
+                  'Catatan: ${o.note}',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: c.text),
+                ),
               ],
             ],
             const SizedBox(height: AppSpace.md),
@@ -399,8 +456,23 @@ class _ResultPanel extends StatelessWidget {
                 ],
               )
             else if (handed)
-              AppButton.secondary(undoLeft > 0 ? 'Urungkan · $undoLeft dtk' : 'Batas urungkan lewat',
-                  icon: Icons.undo, onPressed: undoLeft > 0 && !busy ? onUndo : null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppButton.secondary(
+                    undoLeft > 0 ? 'Urungkan · $undoLeft dtk' : 'Batas urungkan lewat',
+                    icon: Icons.undo,
+                    onPressed: undoLeft > 0 && !busy ? onUndo : null,
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  // Bilah sisa waktu urungkan berkurang halus, bukan melompat tiap detik.
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: undoLeft / CashierStore.undoWindow.inSeconds),
+                    duration: motion(context, 1000),
+                    builder: (_, value, _) => LinearProgressIndicator(value: value, minHeight: 3),
+                  ),
+                ],
+              )
             else
               AppButton.secondary('Kosongkan kotak', expand: true, onPressed: busy ? null : onClear),
           ],
@@ -421,7 +493,9 @@ class _RecentRow extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.divider)),
+      ),
       child: Row(
         children: [
           SizedBox(
@@ -432,14 +506,18 @@ class _RecentRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(e.buyer ?? TicketStrip.formatCode(e.code),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(
+                  e.buyer ?? TicketStrip.formatCode(e.code),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
                 Text(e.listingName == null ? e.outcomeLabel : '${e.listingName} × ${e.quantity}', style: t.bodySmall),
               ],
             ),
           ),
-          Text(e.accepted ? 'Diambil' : 'Ditolak',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: e.accepted ? c.success : c.error)),
+          Text(
+            e.accepted ? 'Diambil' : 'Ditolak',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: e.accepted ? c.success : c.error),
+          ),
         ],
       ),
     );
