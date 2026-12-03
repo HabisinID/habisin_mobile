@@ -99,19 +99,11 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
         Text('${clock(DateTime.now())} WIB${waiting == null ? '' : ' · $waiting belum diambil'}', style: t.bodySmall),
       ],
     );
-    if (recent == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(padding: const EdgeInsets.all(AppSpace.lg), child: header),
-          Expanded(child: loadError == null ? loadingView : LoadError(loadError, onRetry: refresh)),
-        ],
-      );
-    }
+    final handed = store.handed;
     final input = <Widget>[
       header,
       const SizedBox(height: AppSpace.md),
-      if (loadError != null) ErrorBand(loadError.message),
+      if (loadError != null && recent != null) ErrorBand(loadError.message),
       Shake(
         trigger: _shakes == 0 ? null : _shakes,
         child: _CodePanel(
@@ -180,13 +172,36 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
               )
             : const SizedBox.shrink(),
       ),
+      if (handed != null && store.undoLeft > 0 && result?.outcome != Outcome.handedOver)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.md),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${TicketStrip.formatCode(handed.code)} diserahkan ke ${handed.order?.buyer ?? 'pembeli'}',
+                  style: t.bodySmall,
+                ),
+              ),
+              AppButton.secondary(
+                'Urungkan · ${store.undoLeft} dtk',
+                icon: Icons.undo,
+                onPressed: busy ? null : () => _run((s) => s.undo()),
+              ),
+            ],
+          ),
+        ),
     ];
     final history = <Widget>[
       const SizedBox(height: AppSpace.xl),
       const Overline('Verifikasi terakhir'),
       const SizedBox(height: AppSpace.sm),
-      if (recent.isEmpty) Text('Belum ada verifikasi.', style: t.bodySmall),
-      for (final e in recent) _RecentRow(e),
+      // Riwayat gagal dimuat tidak boleh menutup kotak kode: kasir tetap bisa melayani.
+      if (recent == null)
+        loadError == null ? loadingView : LoadError(loadError, onRetry: refresh)
+      else if (recent.isEmpty)
+        Text('Belum ada verifikasi.', style: t.bodySmall),
+      for (final e in recent ?? const <VerificationEntry>[]) _RecentRow(e),
     ];
     return RefreshIndicator(
       onRefresh: refresh,

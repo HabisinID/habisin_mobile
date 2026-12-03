@@ -48,6 +48,8 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   Future<Reservation?> refreshOne(int id) async {
     final writes = _writes;
     final fresh = await OrderApi.get(id);
+    // Batal/diambil: jangan tampilkan QR-nya lagi saat offline.
+    if (fresh.status != OrderStatus.paid) await TicketCache.drop(id);
     if (writes != _writes) return null;
     upsert(fresh);
     return fresh;
@@ -57,7 +59,11 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
 
   /// Optimistic update: tampilan langsung "Dibatalkan", dikembalikan bila server menolak.
   Future<Reservation> cancel(Reservation order) =>
-      _optimistic(order, () => upsert(order.withStatus(OrderStatus.cancelled)), () => OrderApi.cancel(order.id));
+      _optimistic(order, () => upsert(order.withStatus(OrderStatus.cancelled)), () async {
+        final cancelled = await OrderApi.cancel(order.id);
+        await TicketCache.drop(order.id);
+        return cancelled;
+      });
 
   /// Optimistic update: langsung hilang dari riwayat, dikembalikan bila server menolak.
   Future<void> remove(Reservation order) => _optimistic(order, () {
@@ -112,7 +118,7 @@ class PartnerOrderStore extends LoadNotifier<({List<Reservation> orders, int cou
     try {
       String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
       return await OrderApi.partnerOrders(
-          status: status, pageSize: pageSize, from: iso(range?.start), to: iso(range?.end));
+          status: status, limit: pageSize, from: iso(range?.start), to: iso(range?.end));
     } on ApiException catch (e) {
       if (e.needsLogin) data = null;
       rethrow;
@@ -129,8 +135,7 @@ class PartnerOrderStore extends LoadNotifier<({List<Reservation> orders, int cou
     load();
   }
 
-  // ponytail: server membatasi 100 per halaman; di atas itu persempit dengan filter tanggal.
-  bool get canLoadMore => (data?.orders.length ?? 0) < (data?.count ?? 0) && pageSize < 100;
+  bool get canLoadMore => (data?.orders.length ?? 0) < (data?.count ?? 0);
 
   void loadMore() {
     pageSize += pageStep;

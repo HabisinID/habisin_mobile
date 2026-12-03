@@ -11,6 +11,9 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
 
   VerifyResult? result;
 
+  /// Pesanan terakhir yang diserahkan; Urungkan tetap tersedia walau kasir sudah mengecek kode lain.
+  VerifyResult? handed;
+
   /// Pesan error dari aksi cek/serah/urungkan (bukan dari memuat daftar).
   String? actionError;
   bool busy = false;
@@ -38,17 +41,20 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
 
   Future<void> check(String code) => _run(() => VerificationApi.check(code));
   Future<void> pickup() => _run(() => VerificationApi.pickup(result!.order!.id));
-  Future<void> undo() => _run(() => VerificationApi.undo(result!.order!.id));
+  Future<void> undo() => _run(() => VerificationApi.undo(handed!.order!.id), undo: true);
 
-  Future<void> _run(Future<VerifyResult> Function() request) async {
+  Future<void> _run(Future<VerifyResult> Function() request, {bool undo = false}) async {
     if (busy) return;
     busy = true;
     actionError = null;
     notifyListeners();
     try {
-      result = await request();
-      _stopUndo();
-      if (result!.outcome == Outcome.handedOver) _startUndo();
+      final r = result = await request();
+      if (r.outcome == Outcome.handedOver || undo) _stopUndo();
+      if (r.outcome == Outcome.handedOver) {
+        handed = r;
+        _startUndo();
+      }
     } on ApiException catch (e) {
       actionError = e.message;
     } finally {
@@ -67,7 +73,6 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
   }
 
   void reset() {
-    _stopUndo();
     result = null;
     actionError = null;
     notifyListeners();
@@ -86,6 +91,7 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
     _undoTimer?.cancel();
     _undoTimer = null;
     _undoUntil = null;
+    handed = null;
   }
 
   @override

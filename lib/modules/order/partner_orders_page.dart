@@ -142,7 +142,6 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
   }
 
   Widget _list(BuildContext context, PartnerOrderStore store, List<Reservation> orders) {
-    final count = store.data?.count ?? 0;
     final error = store.error;
     final t = Theme.of(context).textTheme;
     final rows = <Widget>[];
@@ -184,14 +183,6 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
               expand: true,
               loading: store.loading,
               onPressed: store.loadMore,
-            ),
-          )
-        else if (orders.length < count)
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            child: Text(
-              'Menampilkan ${orders.length} dari $count pesanan. Persempit dengan filter tanggal.',
-              style: t.bodySmall,
             ),
           ),
       ],

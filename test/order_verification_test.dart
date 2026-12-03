@@ -426,6 +426,44 @@ void main() {
     expect(find.text('Kode cocok'), findsOneWidget);
   });
 
+  testWidgets('kasir: cek kode lain tidak menghapus Urungkan pesanan sebelumnya', (tester) async {
+    _backend((route, body) => switch (route) {
+          'POST partner/verify/check' => (200, body['code'] == 'H7K49' ? _verify('match') : _verify('not_found', order: false)),
+          'POST partner/verify/34/pickup' => (200, _verify('handed_over')),
+          'POST partner/verify/34/undo' => (200, _verify('match')),
+          _ => (200, {'results': [], 'waiting': 3}),
+        });
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7K49');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tandai diambil'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('code-input')), 'ACDEF');
+    await tester.pumpAndSettle();
+    expect(find.text('Tidak ditemukan'), findsOneWidget);
+    await tester.tap(find.textContaining('Urungkan ·'));
+    await tester.pumpAndSettle();
+    expect(_log, contains('POST partner/verify/34/undo'));
+  });
+
+  test('pesanan mitra lewat 100 diambil dari halaman berikutnya', () async {
+    final pages = <String?>[];
+    ApiService.instance.client = MockClient((req) async {
+      final page = req.url.queryParameters['page'];
+      pages.add(page);
+      return http.Response(
+          jsonEncode({
+            'results': [for (var i = 0; i < (page == null ? 100 : 1); i++) _order(id: i)],
+            'count': 101,
+            'counts': {'paid': 101},
+          }),
+          200);
+    });
+    final result = await OrderApi.partnerOrders(status: 'paid', limit: 125);
+    expect(result.orders, hasLength(101));
+    expect(pages, [null, '2']);
+  });
+
   testWidgets('kasir: 409 saat menandai menampilkan status terbaru', (tester) async {
     _backend((route, _) => switch (route) {
           'POST partner/verify/check' => (200, _verify('match')),
