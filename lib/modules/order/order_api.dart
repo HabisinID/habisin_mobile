@@ -54,17 +54,29 @@ class OrderApi {
 
   static Future<({List<Reservation> orders, int count, Map<String, int> counts})> partnerOrders({
     required String status,
-    required int pageSize,
+    required int limit,
     String? from,
     String? to,
   }) async {
-    final query = Uri(queryParameters: {'status': status, 'page_size': '$pageSize', 'from': ?from, 'to': ?to}).query;
-    final json = await _api.request('GET', 'partner/orders?$query') as Map<String, dynamic>;
-    return (
-      orders: [for (final o in json['results'] as List) _parse(o)],
-      count: json['count'] as int,
-      counts: (json['counts'] as Map).cast<String, int>(),
-    );
+    // Server membatasi page_size 100; di atas itu ambil halaman berikutnya.
+    // ponytail: refresh mengulang semua halaman yang sudah dimuat; ganti ke cursor bila daftarnya ribuan.
+    final size = limit < 100 ? limit : 100;
+    final orders = <Reservation>[];
+    for (var page = 1;; page++) {
+      final query = Uri(queryParameters: {
+        'status': status,
+        if (page > 1) 'page': '$page',
+        'page_size': '$size',
+        'from': ?from,
+        'to': ?to,
+      }).query;
+      final json = await _api.request('GET', 'partner/orders?$query') as Map<String, dynamic>;
+      orders.addAll([for (final o in json['results'] as List) _parse(o)]);
+      final count = json['count'] as int;
+      if (orders.length >= limit || page * size >= count) {
+        return (orders: orders.take(limit).toList(), count: count, counts: (json['counts'] as Map).cast<String, int>());
+      }
+    }
   }
 
   static Future<Reservation> partnerCancel(int id, String reason) async =>
@@ -87,6 +99,12 @@ class TicketCache {
   static Future<void> save(Iterable<Reservation> paid) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key, jsonEncode([for (final o in paid) o.toJson()]));
+  }
+
+  /// Tiket dibatalkan atau sudah diambil: jangan tampilkan QR-nya lagi saat offline.
+  static Future<void> drop(int id) async {
+    epoch++; // daftar yang dimuat sebelumnya masih memuat tiket ini sebagai aktif
+    await save((await load()).where((o) => o.id != id));
   }
 
   static Future<List<Reservation>> load() async {
