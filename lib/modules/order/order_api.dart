@@ -16,11 +16,12 @@ class OrderApi {
     try {
       final orders = [for (final o in await _api.request('GET', 'reservations') as List) _parse(o)];
       // Cache dikosongkan (logout/ganti akun) selagi request berjalan: jangan tulis ulang tiket akun lama.
-      if (TicketCache.epoch == epoch) await TicketCache.save(orders.where((o) => o.status == OrderStatus.paid));
+      await TicketCache.save(orders.where((o) => o.status == OrderStatus.paid), since: epoch);
       return orders;
     } on ApiException catch (e) {
       // Sesi berakhir: tiket akun sebelumnya tidak boleh tertinggal di perangkat.
-      if (e.needsLogin) await TicketCache.clear();
+      // Request basi (dimulai sebelum clear) tidak boleh mengosongkan cache sesi yang lebih baru.
+      if (e.needsLogin && TicketCache.epoch == epoch) await TicketCache.clear();
       rethrow;
     }
   }
@@ -96,15 +97,18 @@ class TicketCache {
     await (await SharedPreferences.getInstance()).remove(_key);
   }
 
-  static Future<void> save(Iterable<Reservation> paid) async {
+  /// [since] = epoch saat data diambil; bila cache dikosongkan sejak itu, data tidak ditulis.
+  static Future<void> save(Iterable<Reservation> paid, {int? since}) async {
+    final at = since ?? epoch;
     final prefs = await SharedPreferences.getInstance();
+    if (at != epoch) return;
     await prefs.setString(_key, jsonEncode([for (final o in paid) o.toJson()]));
   }
 
   /// Tiket dibatalkan atau sudah diambil: jangan tampilkan QR-nya lagi saat offline.
   static Future<void> drop(int id) async {
-    epoch++; // daftar yang dimuat sebelumnya masih memuat tiket ini sebagai aktif
-    await save((await load()).where((o) => o.id != id));
+    final at = ++epoch; // daftar yang dimuat sebelumnya masih memuat tiket ini sebagai aktif
+    await save((await load()).where((o) => o.id != id), since: at);
   }
 
   static Future<List<Reservation>> load() async {

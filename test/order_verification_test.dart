@@ -337,6 +337,17 @@ void main() {
     expect(_log, contains('POST partner/verify/34/undo'));
   });
 
+  test('403 dari request basi tidak mengosongkan tiket sesi baru', () async {
+    final reply = Completer<http.Response>();
+    ApiService.instance.client = MockClient((_) => reply.future);
+    final stale = OrderApi.list();
+    await TicketCache.clear(); // ganti akun selagi request lama berjalan
+    await TicketCache.save([Reservation.fromJson(_order(status: 'paid'))]);
+    reply.complete(http.Response(jsonEncode({'detail': 'Authentication credentials were not provided.'}), 403));
+    await expectLater(stale, throwsA(isA<ApiException>()));
+    expect(await TicketCache.load(), hasLength(1));
+  });
+
   test('pesanan mitra lewat 100 diambil dari halaman berikutnya', () async {
     final pages = <String?>[];
     ApiService.instance.client = MockClient((req) async {
