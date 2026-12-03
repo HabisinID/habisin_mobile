@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../routes.dart';
 import '../services/api_service.dart';
@@ -82,6 +83,9 @@ class AppInput extends StatelessWidget {
     this.prefixIcon,
     this.suffix,
     this.textInputAction,
+    this.maxLength,
+    this.enabled = true,
+    this.autofocus = false,
   });
 
   final String label;
@@ -97,6 +101,18 @@ class AppInput extends StatelessWidget {
   final Widget? suffix;
   final TextInputAction? textInputAction;
 
+  /// Batas karakter: penghitung tampil, dan lebih dari batas = error di bawah kolom
+  /// (teks tidak dipotong diam-diam, jadi pengguna tahu apa yang harus diperbaiki).
+  final int? maxLength;
+  final bool enabled;
+  final bool autofocus;
+
+  String? _validate(String? value) {
+    final max = maxLength;
+    if (max != null && (value ?? '').characters.length > max) return 'Maksimal $max karakter.';
+    return validator?.call(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -106,8 +122,14 @@ class AppInput extends StatelessWidget {
         const SizedBox(height: 6),
         TextFormField(
           controller: controller,
-          validator: validator,
+          validator: _validate,
+          // Error muncul begitu pengguna mengetik, bukan baru saat tombol ditekan.
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           onChanged: onChanged,
+          maxLength: maxLength,
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          enabled: enabled,
+          autofocus: autofocus,
           keyboardType: keyboardType,
           obscureText: obscureText,
           maxLines: maxLines,

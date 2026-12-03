@@ -22,6 +22,9 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   final _code = TextEditingController();
   final _focus = FocusNode();
 
+  /// Karakter terakhir yang ditolak kotak kode; null = tidak ada peringatan.
+  String? _rejected;
+
   @override
   void initState() {
     super.initState();
@@ -118,7 +121,20 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
             enabled: !busy,
             outcome: result?.outcome,
             onChanged: _onChanged,
+            onRejected: (chars) => setState(() => _rejected = chars.isEmpty ? null : chars),
           ),
+          if (_rejected != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.sm),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  '"$_rejected" tidak dipakai di kode HABISIN. Kode hanya berisi huruf dan angka berikut: '
+                  '${codeAlphabet.split('').join(' ')}.',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.of(context).error),
+                ),
+              ),
+            ),
           const SizedBox(height: AppSpace.md),
           AppButton.secondary('Pindai QR (kamera)',
               icon: Icons.qr_code_scanner, expand: true, onPressed: busy ? null : _scan),
@@ -160,6 +176,7 @@ class _CodePanel extends StatelessWidget {
     required this.enabled,
     required this.outcome,
     required this.onChanged,
+    required this.onRejected,
   });
 
   final TextEditingController controller;
@@ -167,6 +184,7 @@ class _CodePanel extends StatelessWidget {
   final bool enabled;
   final Outcome? outcome;
   final ValueChanged<String> onChanged;
+  final ValueChanged<String> onRejected;
 
   @override
   Widget build(BuildContext context) {
@@ -240,7 +258,7 @@ class _CodePanel extends StatelessWidget {
                     enableSuggestions: false,
                     textCapitalization: TextCapitalization.characters,
                     keyboardType: TextInputType.visiblePassword, // keyboard tanpa prediksi kata
-                    inputFormatters: const [CodeFormatter()],
+                    inputFormatters: [CodeFormatter(onRejected: onRejected)],
                     style: const TextStyle(color: Colors.transparent),
                     decoration: const InputDecoration(
                       filled: false,
@@ -261,15 +279,23 @@ class _CodePanel extends StatelessWidget {
 }
 
 /// Kapital, hanya karakter alfabet kode, maksimal 5. Mengetik di kotak penuh memulai kode baru.
+/// [onRejected] dipanggil tiap ketikan dengan karakter yang dibuang (mis. "B"; '' bila tidak ada),
+/// agar kasir tahu kenapa ketikannya tidak masuk.
 class CodeFormatter extends TextInputFormatter {
-  const CodeFormatter();
+  const CodeFormatter({this.onRejected});
 
-  static String _clean(String s) => s.toUpperCase().split('').where(codeAlphabet.contains).join();
+  final ValueChanged<String>? onRejected;
+
+  // Spasi, titik tengah, dan tanda hubung boleh disalin dari tiket ("H7K · 49"); dibuang tanpa peringatan.
+  static final _separators = RegExp(r'[\s·\-.]');
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final old = oldValue.text;
-    var text = _clean(newValue.text);
+    final typed = newValue.text.toUpperCase().replaceAll(_separators, '');
+    var text = typed.split('').where(codeAlphabet.contains).join();
+    final rejected = typed.split('').where((ch) => !codeAlphabet.contains(ch)).toSet().join(' ');
+    onRejected?.call(rejected); // '' = tidak ada yang ditolak
     if (old.length == 5 && text.length > 5 && text.startsWith(old)) text = text.substring(5);
     if (text.length > 5) text = text.substring(0, 5);
     return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
