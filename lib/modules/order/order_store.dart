@@ -94,7 +94,7 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   @override
   void clear() {
     offline = false;
-    TicketCache.save(const []);
+    TicketCache.clear();
     super.clear();
   }
 }
