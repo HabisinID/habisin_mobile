@@ -174,6 +174,16 @@ void main() {
     expect(await TicketCache.load(), isEmpty);
   });
 
+  test('logout saat daftar sedang dimuat: tiket akun lama tidak tersimpan lagi', () async {
+    final reply = Completer<http.Response>();
+    ApiService.instance.client = MockClient((_) => reply.future);
+    final pending = OrderApi.list();
+    await TicketCache.clear();
+    reply.complete(http.Response(jsonEncode([_order(status: 'paid')]), 200));
+    await pending;
+    expect(await TicketCache.load(), isEmpty);
+  });
+
   testWidgets('pesan → bayar → tiket', (tester) async {
     var order = _order();
     _backend((route, body) {
