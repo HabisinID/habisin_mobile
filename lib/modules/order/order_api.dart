@@ -12,13 +12,15 @@ class OrderApi {
   static Reservation _parse(dynamic json) => Reservation.fromJson(json as Map<String, dynamic>);
 
   static Future<List<Reservation>> list() async {
+    final epoch = TicketCache.epoch;
     try {
       final orders = [for (final o in await _api.request('GET', 'reservations') as List) _parse(o)];
-      await TicketCache.save(orders.where((o) => o.status == OrderStatus.paid));
+      // Cache dikosongkan (logout/ganti akun) selagi request berjalan: jangan tulis ulang tiket akun lama.
+      if (TicketCache.epoch == epoch) await TicketCache.save(orders.where((o) => o.status == OrderStatus.paid));
       return orders;
     } on ApiException catch (e) {
       // Sesi berakhir: tiket akun sebelumnya tidak boleh tertinggal di perangkat.
-      if (e.needsLogin) await TicketCache.save(const []);
+      if (e.needsLogin) await TicketCache.clear();
       rethrow;
     }
   }
@@ -72,6 +74,15 @@ class OrderApi {
 /// Tiket aktif disimpan di perangkat agar tetap bisa dibuka tanpa internet (desain 6g/7a).
 class TicketCache {
   static const _key = 'habisin-active-tickets';
+
+  /// Naik setiap [clear], agar hasil request yang dimulai sebelumnya tidak disimpan.
+  static int epoch = 0;
+
+  /// Panggil saat logout atau ganti akun (Modul 1), supaya tiket tidak terbawa ke akun lain.
+  static Future<void> clear() async {
+    epoch++;
+    await (await SharedPreferences.getInstance()).remove(_key);
+  }
 
   static Future<void> save(Iterable<Reservation> paid) async {
     final prefs = await SharedPreferences.getInstance();
