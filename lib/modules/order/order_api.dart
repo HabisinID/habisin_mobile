@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/services/api_service.dart';
+import 'models/reservation.dart';
+
+/// Endpoint Modul 7 (dan data tiket Modul 8).
+class OrderApi {
+  static final _api = ApiService.instance;
+
+  static Reservation _parse(dynamic json) => Reservation.fromJson(json as Map<String, dynamic>);
+
+  static Future<List<Reservation>> list() async {
+    try {
+      final orders = [for (final o in await _api.request('GET', 'reservations') as List) _parse(o)];
+      await TicketCache.save(orders.where((o) => o.status == OrderStatus.paid));
+      return orders;
+    } on ApiException catch (e) {
+      // Sesi berakhir: tiket akun sebelumnya tidak boleh tertinggal di perangkat.
+      if (e.needsLogin) await TicketCache.save(const []);
+      rethrow;
+    }
+  }
+
+  static Future<Reservation> get(int id) async => _parse(await _api.request('GET', 'reservations/$id'));
+
+  static Future<ReservationPolicy> policy(int listingId) async => ReservationPolicy.fromJson(
+      await _api.request('GET', 'listings/$listingId/reservation-policy') as Map<String, dynamic>);
+
+  static Future<Reservation> create(int listingId, int quantity, String note) async => _parse(
+      await _api.request('POST', 'reservations', {'listing_id': listingId, 'quantity': quantity, 'note': note}));
+
+  static Future<Reservation> update(int id, {required int quantity, required String note}) async =>
+      _parse(await _api.request('PATCH', 'reservations/$id', {'quantity': quantity, 'note': note}));
+
+  /// Aman diulang: bila jawaban pertama hilang di jalan, status terbaru yang dipakai.
+  static Future<Reservation> pay(int id) async {
+    try {
+      return _parse(await _api.request('POST', 'reservations/$id/pay'));
+    } on ApiException catch (e) {
+      if (e.status != 409) rethrow;
+      final fresh = await get(id);
+      if (fresh.status != OrderStatus.paid) rethrow;
+      return fresh;
+    }
+  }
+
+  static Future<Reservation> cancel(int id) async => _parse(await _api.request('POST', 'reservations/$id/cancel'));
+
+  static Future<void> remove(int id) => _api.request('DELETE', 'reservations/$id');
+
+  static Future<({List<Reservation> orders, int count, Map<String, int> counts})> partnerOrders({
+    required String status,
+    required int pageSize,
+    String? from,
+    String? to,
+  }) async {
+    final query = Uri(queryParameters: {'status': status, 'page_size': '$pageSize', 'from': ?from, 'to': ?to}).query;
+    final json = await _api.request('GET', 'partner/orders?$query') as Map<String, dynamic>;
+    return (
+      orders: [for (final o in json['results'] as List) _parse(o)],
+      count: json['count'] as int,
+      counts: (json['counts'] as Map).cast<String, int>(),
+    );
+  }
+
+  static Future<Reservation> partnerCancel(int id, String reason) async =>
+      _parse(await _api.request('POST', 'partner/reservations/$id/cancel', {'reason': reason}));
+}
+
+/// Tiket aktif disimpan di perangkat agar tetap bisa dibuka tanpa internet (desain 6g/7a).
+class TicketCache {
+  static const _key = 'habisin-active-tickets';
+
+  static Future<void> save(Iterable<Reservation> paid) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, jsonEncode([for (final o in paid) o.toJson()]));
+  }
+
+  static Future<List<Reservation>> load() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_key);
+    if (raw == null) return [];
+    try {
+      return [for (final o in jsonDecode(raw) as List) Reservation.fromJson(o as Map<String, dynamic>)];
+    } catch (_) {
+      return []; // simpanan dari versi lama yang tidak terbaca
+    }
+  }
+}

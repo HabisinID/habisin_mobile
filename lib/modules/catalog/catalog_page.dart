@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../order/order_summary_page.dart';
 import 'models/listing.dart';
 
 /// Halaman Katalog & Pencarian Makanan Surplus (Modul 5 - Pembeli).
@@ -320,14 +321,12 @@ class _CatalogPageState extends State<CatalogPage> {
                     onPressed: listing.isAvailable
                         ? () {
                             Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Siap memesan "${listing.name}". Lanjutkan ke tab Pesanan.',
-                                ),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
+                            Navigator.push<void>(
+                              context,
+                              MaterialPageRoute(builder: (_) => OrderSummaryPage.create(listing)),
+                            ).then((_) {
+                              if (mounted) _loadListings(); // stok berubah setelah memesan
+                            });
                           }
                         : null,
                   ),
