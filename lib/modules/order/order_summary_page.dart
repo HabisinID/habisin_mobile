@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
@@ -7,6 +8,7 @@ import '../catalog/models/listing.dart';
 import '../verification/ticket_page.dart';
 import 'models/reservation.dart';
 import 'order_api.dart';
+import 'order_store.dart';
 import 'order_ui.dart';
 import 'payment_page.dart';
 
@@ -114,6 +116,7 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
       final order = await _save();
       saved = true;
       if (!mounted) return;
+      context.read<OrderStore>().upsert(order);
       setState(() => _adopt(order));
       await then(order);
     } on ApiException catch (e) {
@@ -149,7 +152,9 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
   void _pay() => _run((order) async {
         if (order.isFree) {
           final paid = await OrderApi.pay(order.id);
-          if (mounted) openTicket(context, paid);
+          if (!mounted) return;
+          context.read<OrderStore>().upsert(paid);
+          openTicket(context, paid);
           return;
         }
         await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => PaymentPage(order)));

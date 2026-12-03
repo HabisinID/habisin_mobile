@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -7,7 +8,7 @@ import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../order/models/reservation.dart';
-import '../order/order_api.dart';
+import '../order/order_store.dart';
 import '../order/order_ui.dart';
 
 /// Buka tiket setelah bayar; tombol kembali langsung ke beranda, bukan ke halaman bayar.
@@ -28,35 +29,35 @@ class TicketPage extends StatefulWidget {
 }
 
 class _TicketPageState extends State<TicketPage> with AutoRefresh {
-  late Reservation _order = widget.order;
-  int _latestRead = 0;
+  /// Salinan terakhir yang diketahui; dipakai bila pesanan belum ada di [OrderStore].
+  late Reservation _last = widget.order;
   bool _offline = false;
   bool _confirming = false;
   bool _busy = false;
   String? _error;
 
+  Reservation get _order => context.read<OrderStore>().byId(widget.order.id) ?? _last;
+
   @override
   void initState() {
     super.initState();
-    // Simpan tiket yang baru dibayar ke perangkat sekalian menyegarkan daftar.
-    OrderApi.list().then<void>((_) {}, onError: (_) {});
+    // Menyegarkan daftar sekaligus menyimpan tiket yang baru dibayar ke perangkat.
+    context.read<OrderStore>().load();
   }
 
   // Menangkap "Tandai sudah diambil" dari kasir selagi tiket terbuka.
   @override
   Future<void> refresh() async {
-    final read = ++_latestRead;
     try {
-      final fresh = await OrderApi.get(_order.id);
-      // Jawaban lama tidak boleh menimpa pembatalan yang lebih baru.
-      if (!mounted || read != _latestRead) return;
+      final fresh = await context.read<OrderStore>().refreshOne(widget.order.id);
+      if (!mounted) return;
       setState(() {
-        _order = fresh;
+        if (fresh != null) _last = fresh;
         _offline = false;
         _error = null;
       });
     } on ApiException catch (e) {
-      if (!mounted || read != _latestRead) return;
+      if (!mounted) return;
       setState(() {
         _offline = e.isOffline;
         _error = e.isOffline ? null : e.message;
@@ -65,17 +66,16 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
   }
 
   Future<void> _cancel() async {
-    _latestRead++;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final cancelled = await OrderApi.cancel(_order.id);
+      // Optimistic: daftar Pesanan saya ikut berubah seketika.
+      final cancelled = await context.read<OrderStore>().cancel(_order);
       if (!mounted) return;
-      _latestRead++;
       setState(() {
-        _order = cancelled;
+        _last = cancelled;
         _confirming = false;
       });
     } on ApiException catch (e) {
@@ -101,6 +101,7 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
+    context.watch<OrderStore>();
     final o = _order;
     final l = o.listing;
     final now = DateTime.now();
