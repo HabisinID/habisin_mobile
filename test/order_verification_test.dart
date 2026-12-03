@@ -353,6 +353,44 @@ void main() {
     expect(store.byId(34)!.status, OrderStatus.cancelled);
   });
 
+  test('OrderStore: batal yang gagal hanya mengembalikan pesanannya sendiri', () async {
+    final first = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('34/cancel')) {
+        await first.future;
+        return http.Response(jsonEncode({'detail': 'Pembatalan ditutup.'}), 409);
+      }
+      if (req.url.path.endsWith('35/cancel')) return http.Response(jsonEncode(_order(id: 35, status: 'cancelled')), 200);
+      return http.Response(jsonEncode([_order(status: 'paid'), _order(id: 35, status: 'paid')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final failing = store.cancel(store.byId(34)!);
+    await store.cancel(store.byId(35)!);
+    first.complete();
+    await expectLater(failing, throwsA(isA<ApiException>()));
+    expect(store.byId(34)!.status, OrderStatus.paid);
+    expect(store.byId(35)!.status, OrderStatus.cancelled);
+  });
+
+  test('OrderStore: daftar yang dimuat selagi menghapus tidak memunculkannya lagi', () async {
+    final delete = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.method == 'DELETE') {
+        await delete.future;
+        return http.Response('', 204);
+      }
+      return http.Response(jsonEncode([_order(status: 'cancelled')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final removing = store.remove(store.byId(34)!);
+    await store.load(); // server belum menghapus: daftar masih memuat pesanan 34
+    delete.complete();
+    await removing;
+    expect(store.byId(34), isNull);
+  });
+
   testWidgets('belum login: ajakan masuk; offline: tiket tersimpan tetap tampil', (tester) async {
     _backend((_, _) => (403, {'detail': 'Authentication credentials were not provided.'}));
     await _pump(tester, const OrderListPage());
