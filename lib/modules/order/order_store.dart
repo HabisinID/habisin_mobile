@@ -17,20 +17,34 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
 
   Reservation? byId(int id) => data?.where((o) => o.id == id).firstOrNull;
 
+  /// Hasil terakhir yang berasal dari simpanan perangkat (lihat [commit]).
+  List<Reservation>? _cached;
+
+  /// Pesanan yang sedang/sudah dihapus: GET yang tumpang tindih tidak boleh memunculkannya lagi.
+  final _removed = <int>{};
+
+  /// Naik saat [clear] (ganti akun): aksi akun sebelumnya tidak boleh mengubah data akun baru.
+  int _account = 0;
+
+  /// Baca terakhir per pesanan: jawaban yang lebih lama dari baca berikutnya diabaikan.
+  final _reads = <int, int>{};
+
   @override
   Future<List<Reservation>> fetch() async {
     try {
-      final orders = await OrderApi.list();
-      offline = false;
-      return orders;
+      return await OrderApi.list();
     } on ApiException catch (e) {
-      if (e.needsLogin) data = null; // jangan tampilkan pesanan akun lain/sesi lama
       if (!e.isOffline || data != null) rethrow;
       final saved = await TicketCache.load();
       if (saved.isEmpty) rethrow;
-      offline = true;
-      return saved;
+      return _cached = saved;
     }
+  }
+
+  @override
+  void commit(List<Reservation> result) {
+    offline = identical(result, _cached);
+    data = [...result.where((o) => !_removed.contains(o.id))];
   }
 
   /// Masukkan atau ganti satu pesanan (mis. setelah dibuat, dibayar, atau dibaca ulang).
@@ -46,11 +60,13 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   /// Baca ulang satu pesanan dari server dan perbarui daftar.
   /// null bila ada perubahan lokal (mis. pembatalan) selagi menunggu: jawaban itu sudah basi.
   Future<Reservation?> refreshOne(int id) async {
-    final writes = _writes;
+    final writes = _writes, account = _account;
+    final read = _reads[id] = (_reads[id] ?? 0) + 1;
     final fresh = await OrderApi.get(id);
+    if (account != _account) return null;
     // Batal/diambil: jangan tampilkan QR-nya lagi saat offline.
     if (fresh.status != OrderStatus.paid) await TicketCache.drop(id);
-    if (writes != _writes) return null;
+    if (writes != _writes || read != _reads[id] || account != _account) return null;
     upsert(fresh);
     return fresh;
   }
@@ -58,47 +74,70 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   int _writes = 0;
 
   /// Optimistic update: tampilan langsung "Dibatalkan", dikembalikan bila server menolak.
-  Future<Reservation> cancel(Reservation order) =>
-      _optimistic(order, () => upsert(order.withStatus(OrderStatus.cancelled)), () async {
-        final cancelled = await OrderApi.cancel(order.id);
-        await TicketCache.drop(order.id);
-        return cancelled;
-      });
+  Future<Reservation> cancel(Reservation order) => _optimistic(
+        preview: () => upsert(order.withStatus(OrderStatus.cancelled)),
+        rollback: () => upsert(order),
+        request: () async {
+          final cancelled = await OrderApi.cancel(order.id);
+          await TicketCache.drop(order.id);
+          return cancelled;
+        },
+      );
 
   /// Optimistic update: langsung hilang dari riwayat, dikembalikan bila server menolak.
-  Future<void> remove(Reservation order) => _optimistic(order, () {
+  Future<void> remove(Reservation order) {
+    final index = data?.indexWhere((o) => o.id == order.id) ?? -1;
+    return _optimistic(
+      preview: () {
+        _removed.add(order.id);
         invalidate();
         data = [...?data?.where((o) => o.id != order.id)];
         notifyListeners();
-      }, () async {
+      },
+      rollback: () {
+        _removed.remove(order.id);
+        final list = data;
+        if (list == null || list.any((o) => o.id == order.id)) return;
+        invalidate();
+        data = [...list]..insert(index.clamp(0, list.length), order);
+        notifyListeners();
+      },
+      request: () async {
         await OrderApi.remove(order.id);
         return order;
-      }, keep: false);
+      },
+      keep: false,
+    );
+  }
 
-  Future<Reservation> _optimistic(
-    Reservation order,
-    void Function() preview,
-    Future<Reservation> Function() request, {
+  /// Rollback hanya mengembalikan pesanan ini, jadi perubahan lain yang berjalan bersamaan tetap utuh.
+  Future<Reservation> _optimistic({
+    required void Function() preview,
+    required void Function() rollback,
+    required Future<Reservation> Function() request,
     bool keep = true,
   }) async {
-    final before = data;
+    final account = _account;
     _writes++;
     preview();
     try {
       final result = await request();
-      _writes++;
-      if (keep) upsert(result);
+      if (account == _account) {
+        _writes++;
+        if (keep) upsert(result);
+      }
       return result;
     } on ApiException {
-      invalidate();
-      data = before;
-      notifyListeners();
+      if (account == _account) rollback();
       rethrow;
     }
   }
 
   @override
   void clear() {
+    _account++;
+    _removed.clear();
+    _reads.clear();
     offline = false;
     TicketCache.clear();
     super.clear();
@@ -115,14 +154,8 @@ class PartnerOrderStore extends LoadNotifier<({List<Reservation> orders, int cou
 
   @override
   Future<({List<Reservation> orders, int count, Map<String, int> counts})> fetch() async {
-    try {
-      String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
-      return await OrderApi.partnerOrders(
-          status: status, limit: pageSize, from: iso(range?.start), to: iso(range?.end));
-    } on ApiException catch (e) {
-      if (e.needsLogin) data = null;
-      rethrow;
-    }
+    String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
+    return OrderApi.partnerOrders(status: status, limit: pageSize, from: iso(range?.start), to: iso(range?.end));
   }
 
   /// Ganti filter: data lama dibuang agar tidak tertukar dengan filter baru.

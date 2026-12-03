@@ -52,6 +52,11 @@ abstract class LoadNotifier<T> extends ChangeNotifier {
   @protected
   Future<T> fetch();
 
+  /// Simpan hasil [fetch]. Hanya dipanggil untuk pemuatan terbaru, jadi aman untuk
+  /// memperbarui state turunan (mis. penanda offline) di sini, bukan di [fetch].
+  @protected
+  void commit(T result) => data = result;
+
   /// Aman dipanggil dari `initState`/`didChangeDependencies`: pemberitahuan pertama
   /// ditunda sampai build selesai (memberi tahu di tengah build membuat Flutter error).
   Future<void> load() async {
@@ -63,10 +68,11 @@ abstract class LoadNotifier<T> extends ChangeNotifier {
     try {
       final result = await fetch();
       if (generation != _generation) return;
-      data = result;
+      commit(result);
       error = null;
     } on ApiException catch (e) {
       if (generation != _generation) return;
+      if (e.needsLogin) data = null; // jangan tampilkan data akun lain/sesi lama
       error = e;
     } finally {
       if (generation == _generation) {
