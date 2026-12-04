@@ -84,8 +84,12 @@ abstract class LoadNotifier<T> extends ChangeNotifier {
 
   /// Abaikan jawaban [load] yang dimulai sebelum perubahan lokal (mis. optimistic update),
   /// supaya data lama dari server tidak menimpa perubahan yang lebih baru.
+  /// [loading] ikut dimatikan: pemuatan yang diabaikan tidak akan mematikannya sendiri.
   @protected
-  void invalidate() => _generation++;
+  void invalidate() {
+    _generation++;
+    loading = false;
+  }
 
   void clear() {
     _generation++;

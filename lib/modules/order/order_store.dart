@@ -63,10 +63,11 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
     final writes = _writes, account = _account;
     final read = _reads[id] = (_reads[id] ?? 0) + 1;
     final fresh = await OrderApi.get(id);
-    if (account != _account) return null;
+    bool stale() => writes != _writes || read != _reads[id] || account != _account;
+    if (stale()) return null;
     // Batal/diambil: jangan tampilkan QR-nya lagi saat offline.
     if (fresh.status != OrderStatus.paid) await TicketCache.drop(id);
-    if (writes != _writes || read != _reads[id] || account != _account) return null;
+    if (stale()) return null;
     upsert(fresh);
     return fresh;
   }
@@ -74,15 +75,19 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   int _writes = 0;
 
   /// Optimistic update: tampilan langsung "Dibatalkan", dikembalikan bila server menolak.
-  Future<Reservation> cancel(Reservation order) => _optimistic(
-        preview: () => upsert(order.withStatus(OrderStatus.cancelled)),
-        rollback: () => upsert(order),
-        request: () async {
-          final cancelled = await OrderApi.cancel(order.id);
-          await TicketCache.drop(order.id);
-          return cancelled;
-        },
-      );
+  Future<Reservation> cancel(Reservation order) {
+    final account = _account;
+    return _optimistic(
+      preview: () => upsert(order.withStatus(OrderStatus.cancelled)),
+      rollback: () => upsert(order),
+      request: () async {
+        final cancelled = await OrderApi.cancel(order.id);
+        // Akun sudah berganti: cache itu milik akun baru, jangan disentuh.
+        if (account == _account) await TicketCache.drop(order.id);
+        return cancelled;
+      },
+    );
+  }
 
   /// Optimistic update: langsung hilang dari riwayat, dikembalikan bila server menolak.
   Future<void> remove(Reservation order) {
