@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../verification/cashier_page.dart';
 import 'models/reservation.dart';
-import 'order_api.dart';
+import 'order_store.dart';
 import 'order_ui.dart';
 
 /// Pesanan masuk mitra (Modul 7, desain 13a–13d).
@@ -24,51 +25,8 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
     'history': 'Riwayat',
   };
 
-  String _filter = 'paid';
-  DateTimeRange? _range;
-  int _pageSize = 25;
-  List<Reservation>? _orders;
-  int _count = 0;
-  Map<String, int> _counts = const {};
-  ApiException? _error;
-  int _generation = 0;
-
   @override
-  Future<void> refresh() async {
-    final generation = ++_generation;
-    String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
-    try {
-      final page = await OrderApi.partnerOrders(
-        status: _filter,
-        limit: _pageSize,
-        from: iso(_range?.start),
-        to: iso(_range?.end),
-      );
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _orders = page.orders;
-        _count = page.count;
-        _counts = page.counts;
-        _error = null;
-      });
-    } on ApiException catch (e) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        if (e.needsLogin) _orders = null;
-        _error = e;
-      });
-    }
-  }
-
-  void _reload(VoidCallback change) {
-    setState(() {
-      change();
-      _orders = null;
-      _error = null;
-      _pageSize = 25;
-    });
-    refresh();
-  }
+  Future<void> refresh() => context.read<PartnerOrderStore>().load();
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
@@ -76,7 +34,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       context: context,
       firstDate: DateTime(now.year - 1, now.month, now.day),
       lastDate: DateTime(now.year, now.month, now.day + 30),
-      initialDateRange: _range,
+      initialDateRange: context.read<PartnerOrderStore>().range,
       helpText: 'Tanggal ambil (WIB)',
       saveText: 'Terapkan',
     );
@@ -85,7 +43,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       showMessage(context, 'Rentang tanggal maksimal 366 hari.');
       return;
     }
-    _reload(() => _range = range);
+    context.read<PartnerOrderStore>().setFilter(range: range);
   }
 
   Future<void> _openDetail(Reservation o) async {
@@ -104,12 +62,10 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       );
     } else if (action == 'cancelled') {
       showMessage(context, 'Pesanan dibatalkan. Alasan dikirim ke pembeli dan stok dikembalikan.');
-      await refresh();
     }
   }
 
-  String get _rangeLabel {
-    final r = _range;
+  String _rangeLabel(DateTimeRange? r) {
     if (r == null) return 'Semua tanggal';
     String d(DateTime t) => '${t.day}/${t.month}';
     return d(r.start) == d(r.end) ? d(r.start) : '${d(r.start)} – ${d(r.end)}';
@@ -118,7 +74,10 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final orders = _orders;
+    final store = context.watch<PartnerOrderStore>();
+    final orders = store.data?.orders;
+    final counts = store.data?.counts ?? const {};
+    final error = store.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -131,7 +90,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Pesanan masuk', style: t.titleLarge),
-                    Text('${_counts['paid'] ?? 0} menunggu · ${_counts['picked_up'] ?? 0} sudah diambil',
+                    Text('${counts['paid'] ?? 0} menunggu · ${counts['picked_up'] ?? 0} sudah diambil',
                         style: t.bodySmall),
                   ],
                 ),
@@ -139,12 +98,12 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
               TextButton.icon(
                 onPressed: _pickRange,
                 icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_rangeLabel),
+                label: Text(_rangeLabel(store.range)),
               ),
-              if (_range != null)
+              if (store.range != null)
                 IconButton(
                   tooltip: 'Hapus filter tanggal',
-                  onPressed: () => _reload(() => _range = null),
+                  onPressed: () => store.setFilter(clearRange: true),
                   icon: const Icon(Icons.close, size: 18),
                 ),
             ],
@@ -156,7 +115,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
           child: Row(
             children: [
               for (final MapEntry(:key, :value) in _filters.entries) ...[
-                AppChip(value, selected: key == _filter, onSelected: (_) => _reload(() => _filter = key)),
+                AppChip(value, selected: key == store.status, onSelected: (_) => store.setFilter(status: key)),
                 const SizedBox(width: AppSpace.sm),
               ],
             ],
@@ -164,14 +123,15 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
         ),
         Expanded(
           child: orders == null
-              ? (_error == null ? loadingView : LoadError(_error!, onRetry: refresh))
-              : RefreshIndicator(onRefresh: refresh, child: _list(context, orders)),
+              ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
+              : RefreshIndicator(onRefresh: refresh, child: _list(context, store, orders)),
         ),
       ],
     );
   }
 
-  Widget _list(BuildContext context, List<Reservation> orders) {
+  Widget _list(BuildContext context, PartnerOrderStore store, List<Reservation> orders) {
+    final error = store.error;
     final t = Theme.of(context).textTheme;
     final rows = <Widget>[];
     String? day;
@@ -190,10 +150,10 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: AppSpace.xxl),
       children: [
-        if (_error != null)
+        if (error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-            child: ErrorBand(_error!.message),
+            child: ErrorBand(error.message),
           ),
         if (orders.isEmpty)
           const StateView(
@@ -202,13 +162,11 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
             message: 'Ubah status atau rentang tanggal untuk melihat pesanan lain.',
           ),
         ...rows,
-        if (orders.length < _count)
+        if (store.canLoadMore)
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
-            child: AppButton.secondary('Muat lebih banyak', expand: true, onPressed: () {
-              setState(() => _pageSize += 25);
-              refresh();
-            }),
+            child: AppButton.secondary('Muat lebih banyak',
+                expand: true, loading: store.loading, onPressed: store.loadMore),
           ),
       ],
     );
@@ -321,7 +279,7 @@ class _OrderSheetState extends State<_OrderSheet> {
       _error = null;
     });
     try {
-      await OrderApi.partnerCancel(widget.order.id, _reason.text.trim());
+      await context.read<PartnerOrderStore>().cancel(widget.order, _reason.text.trim());
       if (mounted) Navigator.pop(context, 'cancelled');
     } on ApiException catch (e) {
       if (mounted) {

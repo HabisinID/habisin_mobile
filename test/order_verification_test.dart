@@ -9,11 +9,13 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:habisin_mobile/core/services/api_service.dart';
+import 'package:habisin_mobile/core/state.dart';
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/modules/catalog/models/listing.dart';
 import 'package:habisin_mobile/modules/order/models/reservation.dart';
 import 'package:habisin_mobile/modules/order/order_api.dart';
 import 'package:habisin_mobile/modules/order/order_list_page.dart';
+import 'package:habisin_mobile/modules/order/order_store.dart';
 import 'package:habisin_mobile/modules/order/order_summary_page.dart';
 import 'package:habisin_mobile/modules/order/order_ui.dart';
 import 'package:habisin_mobile/modules/order/partner_orders_page.dart';
@@ -97,7 +99,8 @@ Future<void> _pump(WidgetTester tester, Widget page, {ThemeData? theme}) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(theme: theme ?? AppTheme.light, home: Scaffold(body: SafeArea(child: page))));
+  await tester.pumpWidget(AppProviders(
+      child: MaterialApp(theme: theme ?? AppTheme.light, home: Scaffold(body: SafeArea(child: page)))));
   await tester.pumpAndSettle();
 }
 
@@ -271,6 +274,102 @@ void main() {
     await tester.tap(find.text('Hapus'));
     await tester.pumpAndSettle();
     expect(find.text('Riwayat · 0'), findsOneWidget);
+  });
+
+  testWidgets('optimistic: batal langsung terlihat, dikembalikan bila server menolak', (tester) async {
+    final answer = Completer<(int, Object?)>();
+    var hold = false;
+    ApiService.instance.client = MockClient((req) async {
+      final route = '${req.method} ${req.url.path.split('/api/').last}';
+      if (route.endsWith('/cancel')) {
+        hold = true;
+        final (status, body) = await answer.future;
+        return http.Response(jsonEncode(body), status);
+      }
+      return http.Response(jsonEncode([_order(status: 'paid')]), 200);
+    });
+    await _pump(tester, const OrderListPage());
+    await tester.tap(find.text('Batalkan pesanan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ya, batalkan'));
+    await tester.pump();
+    expect(hold, isTrue, reason: 'server belum menjawab');
+    expect(find.text('Aktif · 0'), findsOneWidget); // sudah berubah sebelum jawaban datang
+
+    answer.complete((409, {'detail': 'Pembatalan ditutup pukul 20.00.'}));
+    await tester.pumpAndSettle();
+    expect(find.text('Aktif · 1'), findsOneWidget);
+    expect(find.text('Gagal: Pembatalan ditutup pukul 20.00.'), findsOneWidget);
+  });
+
+  test('OrderStore: bacaan yang dimulai sebelum pembatalan tidak menimpanya', () async {
+    final read = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/cancel')) return http.Response(jsonEncode(_order(status: 'cancelled')), 200);
+      if (req.url.path.endsWith('/34')) await read.future; // pembacaan lambat
+      return http.Response(jsonEncode(req.url.path.endsWith('/34') ? _order(status: 'paid') : [_order(status: 'paid')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final slow = store.refreshOne(34);
+    await store.cancel(store.byId(34)!);
+    read.complete();
+    expect(await slow, isNull);
+    expect(store.byId(34)!.status, OrderStatus.cancelled);
+  });
+
+  test('OrderStore: batal yang gagal hanya mengembalikan pesanannya sendiri', () async {
+    final first = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('34/cancel')) {
+        await first.future;
+        return http.Response(jsonEncode({'detail': 'Pembatalan ditutup.'}), 409);
+      }
+      if (req.url.path.endsWith('35/cancel')) return http.Response(jsonEncode(_order(id: 35, status: 'cancelled')), 200);
+      return http.Response(jsonEncode([_order(status: 'paid'), _order(id: 35, status: 'paid')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final failing = store.cancel(store.byId(34)!);
+    await store.cancel(store.byId(35)!);
+    first.complete();
+    await expectLater(failing, throwsA(isA<ApiException>()));
+    expect(store.byId(34)!.status, OrderStatus.paid);
+    expect(store.byId(35)!.status, OrderStatus.cancelled);
+  });
+
+  test('OrderStore: perubahan lokal saat memuat tidak meninggalkan loading menyala', () async {
+    final list = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.method == 'GET') await list.future;
+      return http.Response(jsonEncode([_order(status: 'paid')]), 200);
+    });
+    final store = OrderStore()..data = [Reservation.fromJson(_order(status: 'paid'))];
+    final loading = store.load();
+    await Future<void>.delayed(Duration.zero);
+    expect(store.loading, isTrue);
+    store.upsert(Reservation.fromJson(_order(status: 'cancelled')));
+    list.complete();
+    await loading;
+    expect(store.loading, isFalse);
+  });
+
+  test('OrderStore: daftar yang dimuat selagi menghapus tidak memunculkannya lagi', () async {
+    final delete = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.method == 'DELETE') {
+        await delete.future;
+        return http.Response('', 204);
+      }
+      return http.Response(jsonEncode([_order(status: 'cancelled')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final removing = store.remove(store.byId(34)!);
+    await store.load(); // server belum menghapus: daftar masih memuat pesanan 34
+    delete.complete();
+    await removing;
+    expect(store.byId(34), isNull);
   });
 
   testWidgets('belum login: ajakan masuk; offline: tiket tersimpan tetap tampil', (tester) async {

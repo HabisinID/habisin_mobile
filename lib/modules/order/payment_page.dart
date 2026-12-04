@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
@@ -8,6 +9,7 @@ import '../../core/widgets/components.dart';
 import '../verification/ticket_page.dart';
 import 'models/reservation.dart';
 import 'order_api.dart';
+import 'order_store.dart';
 import 'order_ui.dart';
 
 /// Simulasi pembayaran (Modul 7, desain 5a–5c). Tidak ada transaksi uang sungguhan.
@@ -44,7 +46,9 @@ class _PaymentPageState extends State<PaymentPage> {
     });
     try {
       final paid = await OrderApi.pay(widget.order.id);
-      if (mounted) openTicket(context, paid);
+      if (!mounted) return;
+      context.read<OrderStore>().upsert(paid);
+      openTicket(context, paid);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {

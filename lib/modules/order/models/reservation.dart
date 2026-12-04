@@ -60,6 +60,9 @@ class Reservation {
   int get normalTotal => listing.originalPrice * quantity;
   int get saved => normalTotal > total ? normalTotal - total : 0;
 
+  /// Salinan dengan status lain, untuk optimistic update sebelum server menjawab.
+  Reservation withStatus(OrderStatus status) => Reservation.fromJson({...toJson(), 'status': status.wire});
+
   bool canCancel(DateTime now) => switch (status) {
         OrderStatus.pending => true,
         OrderStatus.paid => now.isBefore(cancelUntil),

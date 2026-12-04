@@ -1,17 +1,16 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
-import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../order/order_ui.dart';
+import 'cashier_store.dart';
 import 'models/verification.dart';
 import 'scan_page.dart';
-import 'verification_api.dart';
 
-/// Verifikasi kode kasir (Modul 8, desain 8a–8h).
+/// Verifikasi kode kasir (Modul 8, desain 8a–8h). Datanya di [CashierStore];
+/// halaman ini hanya memegang kotak kode (controller & fokus).
 class CashierPage extends StatefulWidget {
   const CashierPage({super.key});
 
@@ -20,21 +19,8 @@ class CashierPage extends StatefulWidget {
 }
 
 class _CashierPageState extends State<CashierPage> with AutoRefresh {
-  static const _undoSeconds = 60;
-
   final _code = TextEditingController();
   final _focus = FocusNode();
-  Timer? _undoTimer;
-  DateTime? _undoUntil;
-
-  VerifyResult? _result;
-  /// Pesanan terakhir yang diserahkan; Urungkan tetap tersedia walau kasir sudah mengecek kode lain.
-  VerifyResult? _handed;
-  List<VerificationEntry>? _recent;
-  int? _waiting;
-  ApiException? _loadError;
-  String? _error;
-  bool _busy = false;
 
   @override
   void initState() {
@@ -46,7 +32,6 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
 
   @override
   void dispose() {
-    _undoTimer?.cancel();
     _focus.removeListener(_onFocus);
     _focus.dispose();
     _code.dispose();
@@ -54,91 +39,32 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   }
 
   @override
-  Future<void> refresh() async {
-    try {
-      final data = await VerificationApi.recent();
-      if (!mounted) return;
-      setState(() {
-        _recent = data.entries;
-        _waiting = data.waiting;
-        _loadError = null;
-      });
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _loadError = e);
-    }
-  }
+  Future<void> refresh() => context.read<CashierStore>().load();
 
-  int get _undoLeft {
-    final until = _undoUntil;
-    if (until == null) return 0;
-    return (until.difference(DateTime.now()).inMilliseconds / 1000).ceil().clamp(0, _undoSeconds);
-  }
-
-  void _startUndo() {
-    _undoTimer?.cancel();
-    // Dihitung dari jam perangkat sejak jawaban tiba, jadi tidak terpengaruh selisih jam server.
-    _undoUntil = DateTime.now().add(const Duration(seconds: _undoSeconds));
-    _undoTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_undoLeft == 0) timer.cancel();
-      setState(() {});
-    });
-  }
-
-  Future<void> _run(Future<VerifyResult> Function() request, {bool undo = false}) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final result = await request();
-      if (!mounted) return;
-      setState(() {
-        _result = result;
-        _waiting = result.waiting;
-        if (result.outcome == Outcome.handedOver) {
-          _code.clear(); // kotak siap untuk kode berikutnya
-          _handed = result;
-          _startUndo();
-        } else {
-          if (undo) {
-            _undoTimer?.cancel();
-            _handed = _undoUntil = null;
-          }
-          _code.text = result.code;
-        }
-      });
-      HapticFeedback.mediumImpact();
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (mounted) await refresh();
+  /// Jalankan aksi kasir, lalu sesuaikan kotak kode dengan hasilnya.
+  Future<void> _run(Future<void> Function(CashierStore store) action) async {
+    final store = context.read<CashierStore>();
+    await action(store);
+    final result = store.result;
+    if (!mounted || store.actionError != null || result == null) return;
+    // Diserahkan: kotak kosong untuk kode berikutnya. Selain itu kode tetap terlihat.
+    _code.text = result.outcome == Outcome.handedOver ? '' : result.code;
+    HapticFeedback.mediumImpact();
   }
 
   void _check(String code) {
     _focus.unfocus();
-    _run(() => VerificationApi.check(code));
+    _run((s) => s.check(code));
   }
 
   void _onChanged(String value) {
-    // Kode baru mengosongkan hasil lama, kecuali Urungkan yang masih berjalan.
-    setState(() {
-      _error = null;
-      if (_result?.outcome != Outcome.handedOver) _result = null;
-    });
+    context.read<CashierStore>().typing();
     if (value.length == 5) _check(value);
   }
 
-  void _undo() => _run(() => VerificationApi.undo(_handed!.order!.id), undo: true);
-
   void _clear() {
-    setState(() {
-      _code.clear();
-      _result = null;
-      _error = null;
-    });
+    context.read<CashierStore>().reset();
+    _code.clear();
     _focus.requestFocus();
   }
 
@@ -153,16 +79,20 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final store = context.watch<CashierStore>();
+    final recent = store.data?.entries;
+    final loadError = store.error;
+    final result = store.result;
+    final busy = store.busy;
+    final waiting = store.waiting;
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Verifikasi kode', style: t.titleLarge),
-        Text('${clock(DateTime.now())} WIB${_waiting == null ? '' : ' · $_waiting belum diambil'}', style: t.bodySmall),
+        Text('${clock(DateTime.now())} WIB${waiting == null ? '' : ' · $waiting belum diambil'}', style: t.bodySmall),
       ],
     );
-    final loadError = _loadError;
-    final recent = _recent;
-    final handed = _handed;
+    final handed = store.handed;
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView(
@@ -175,33 +105,33 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
           _CodePanel(
             controller: _code,
             focusNode: _focus,
-            enabled: !_busy,
-            outcome: _result?.outcome,
+            enabled: !busy,
+            outcome: result?.outcome,
             onChanged: _onChanged,
           ),
           const SizedBox(height: AppSpace.md),
           AppButton.secondary('Pindai QR (kamera)',
-              icon: Icons.qr_code_scanner, expand: true, onPressed: _busy ? null : _scan),
+              icon: Icons.qr_code_scanner, expand: true, onPressed: busy ? null : _scan),
           const SizedBox(height: AppSpace.lg),
-          if (_busy) const LinearProgressIndicator(minHeight: 3),
-          if (_error != null) ...[
-            ErrorBand(_error!),
-            if (_code.text.length == 5 && _result == null)
-              AppButton.secondary('Cek lagi', expand: true, onPressed: _busy ? null : () => _check(_code.text)),
+          if (busy) const LinearProgressIndicator(minHeight: 3),
+          if (store.actionError != null) ...[
+            ErrorBand(store.actionError!),
+            if (_code.text.length == 5 && result == null)
+              AppButton.secondary('Cek lagi', expand: true, onPressed: busy ? null : () => _check(_code.text)),
           ],
-          if (_result != null)
+          if (result != null)
             _ResultPanel(
-              _result!,
-              busy: _busy,
-              undoLeft: _undoLeft,
-              onPickup: () => _run(() => VerificationApi.pickup(_result!.order!.id)),
-              onUndo: _undo,
+              result,
+              busy: busy,
+              undoLeft: store.undoLeft,
+              onPickup: () => _run((s) => s.pickup()),
+              onUndo: () => _run((s) => s.undo()),
               onClear: _clear,
             )
-          else if (!_busy && _error == null)
+          else if (!busy && store.actionError == null)
             Text('Menunggu kode. Minta pembeli membuka tiketnya di HABISIN.',
                 style: t.bodyMedium?.copyWith(color: AppColors.of(context).textMuted)),
-          if (handed != null && _undoLeft > 0 && _result?.outcome != Outcome.handedOver)
+          if (handed != null && store.undoLeft > 0 && result?.outcome != Outcome.handedOver)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.md),
               child: Row(
@@ -210,7 +140,8 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
                     child: Text('${TicketStrip.formatCode(handed.code)} diserahkan ke ${handed.order?.buyer ?? 'pembeli'}',
                         style: t.bodySmall),
                   ),
-                  AppButton.secondary('Urungkan · $_undoLeft dtk', icon: Icons.undo, onPressed: _busy ? null : _undo),
+                  AppButton.secondary('Urungkan · ${store.undoLeft} dtk',
+                      icon: Icons.undo, onPressed: busy ? null : () => _run((s) => s.undo())),
                 ],
               ),
             ),
