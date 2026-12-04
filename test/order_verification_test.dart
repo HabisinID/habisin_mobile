@@ -402,6 +402,22 @@ void main() {
     expect(store.byId(35)!.status, OrderStatus.cancelled);
   });
 
+  test('OrderStore: perubahan lokal saat memuat tidak meninggalkan loading menyala', () async {
+    final list = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.method == 'GET') await list.future;
+      return http.Response(jsonEncode([_order(status: 'paid')]), 200);
+    });
+    final store = OrderStore()..data = [Reservation.fromJson(_order(status: 'paid'))];
+    final loading = store.load();
+    await Future<void>.delayed(Duration.zero);
+    expect(store.loading, isTrue);
+    store.upsert(Reservation.fromJson(_order(status: 'cancelled')));
+    list.complete();
+    await loading;
+    expect(store.loading, isFalse);
+  });
+
   test('OrderStore: daftar yang dimuat selagi menghapus tidak memunculkannya lagi', () async {
     final delete = Completer<void>();
     ApiService.instance.client = MockClient((req) async {
