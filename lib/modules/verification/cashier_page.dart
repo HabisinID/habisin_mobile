@@ -69,15 +69,19 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     if (value.length == 5) _check(value);
   }
 
-  /// Isi kotak dari aplikasi (bukan ketikan): peringatan karakter ditolak tidak berlaku lagi.
+  /// Isi kotak dari aplikasi (bukan ketikan). Peringatan karakter ditolak hanya hilang bila kodenya berganti:
+  /// hasil cek untuk kode yang sama tidak boleh menghapusnya sebelum terbaca.
   void _setCode(String text) => setState(() {
+        if (_code.text != text) _rejected = null;
         _code.text = text;
-        _rejected = null;
       });
 
   void _clear() {
     context.read<CashierStore>().reset();
-    _setCode('');
+    setState(() {
+      _code.clear();
+      _rejected = null;
+    });
     _focus.requestFocus();
   }
 

@@ -298,6 +298,17 @@ void main() {
     expect(find.text('Tidak ditemukan'), findsOneWidget);
   });
 
+  testWidgets('kasir: peringatan karakter ditolak tetap terbaca setelah kode dicek', (tester) async {
+    _backend((route, _) => route == 'POST partner/verify/check'
+        ? (200, _verify('match'))
+        : (200, {'results': [], 'waiting': 0}));
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7KB49');
+    await tester.pumpAndSettle();
+    expect(_log, contains('POST partner/verify/check {"code":"H7K49"}'));
+    expect(find.textContaining('"B" tidak dipakai di kode HABISIN'), findsOneWidget);
+  });
+
   testWidgets('ubah pesanan pending mengirim PATCH', (tester) async {
     _backend((route, body) => switch (route) {
           'PATCH reservations/34' => (200, _order(quantity: body['quantity'] as int)),
