@@ -151,6 +151,13 @@ void main() {
     CodeFormatter(onRejected: rejected.add)
         .formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: 'H7K'));
     expect(rejected.last, '');
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: 'H😀'));
+    expect(rejected.last, '😀'); // utuh, bukan setengah pasangan surrogate
+    rejected.clear();
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(const TextEditingValue(text: 'H7'), const TextEditingValue(text: 'H7 '));
+    expect(rejected, isEmpty); // spasi tidak mengubah kode: peringatan lama tetap
   });
 
   test('alasan batal mitra wajib dan jelas', () {
