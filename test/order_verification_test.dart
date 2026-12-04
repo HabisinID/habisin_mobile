@@ -155,6 +155,7 @@ void main() {
   test('alasan batal mitra wajib dan jelas', () {
     expect(reasonError('  '), 'Alasan wajib diisi.');
     expect(reasonError('ok'), isNotNull);
+    expect(reasonError('😀😀😀'), isNotNull); // 3 karakter walau 6 unit UTF-16
     expect(reasonError('Roti habis'), isNull);
   });
 

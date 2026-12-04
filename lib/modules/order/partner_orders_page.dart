@@ -255,7 +255,7 @@ class _OrderRow extends StatelessWidget {
 String? reasonError(String? value) {
   final text = value?.trim() ?? '';
   if (text.isEmpty) return 'Alasan wajib diisi.';
-  if (text.length < 5) return 'Tulis alasan yang jelas, minimal 5 karakter.';
+  if (text.characters.length < 5) return 'Tulis alasan yang jelas, minimal 5 karakter.';
   return null;
 }
 

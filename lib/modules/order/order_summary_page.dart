@@ -43,7 +43,8 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
 
   bool get _free => _listing.price == 0;
   /// Server menolak catatan di atas 140 karakter; tombol dikunci dan error tampil di kolomnya.
-  bool get _noteValid => _note.text.trim().characters.length <= Reservation.noteMaxLength;
+  // Sama dengan hitungan AppInput, supaya tombol dan pesan error di kolom tidak pernah berbeda pendapat.
+  bool get _noteValid => _note.text.characters.length <= Reservation.noteMaxLength;
   bool get _dirty => _order == null || _quantity != _order!.quantity || _note.text.trim() != _order!.note;
 
   @override
