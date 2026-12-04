@@ -437,6 +437,26 @@ void main() {
     expect(store.loading, isFalse);
   });
 
+  test('OrderStore: batal gagal tidak menimpa daftar yang dimuat setelah pratinjau', () async {
+    final cancel = Completer<void>();
+    var status = 'paid';
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/cancel')) {
+        await cancel.future;
+        return http.Response(jsonEncode({'detail': 'Gagal.'}), 409);
+      }
+      return http.Response(jsonEncode([_order(status: status)]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final cancelling = store.cancel(store.byId(34)!);
+    status = 'picked_up'; // kasir menyerahkan pesanan selagi batal diproses
+    await store.load();
+    cancel.complete();
+    await expectLater(cancelling, throwsA(isA<ApiException>()));
+    expect(store.byId(34)!.status, OrderStatus.pickedUp);
+  });
+
   test('OrderStore: jawaban batal yang terlambat tidak memunculkan pesanan yang sudah dihapus', () async {
     final cancel = Completer<void>();
     ApiService.instance.client = MockClient((req) async {
