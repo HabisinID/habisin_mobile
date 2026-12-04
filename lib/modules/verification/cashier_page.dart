@@ -54,7 +54,7 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     final result = store.result;
     if (!mounted || store.actionError != null || result == null) return;
     // Diserahkan: kotak kosong untuk kode berikutnya. Selain itu kode tetap terlihat.
-    _code.text = result.outcome == Outcome.handedOver ? '' : result.code;
+    _setCode(result.outcome == Outcome.handedOver ? '' : result.code);
     if (result.outcome != Outcome.match && result.outcome != Outcome.handedOver) setState(() => _shakes++);
     HapticFeedback.mediumImpact();
   }
@@ -69,9 +69,15 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     if (value.length == 5) _check(value);
   }
 
+  /// Isi kotak dari aplikasi (bukan ketikan): peringatan karakter ditolak tidak berlaku lagi.
+  void _setCode(String text) => setState(() {
+        _code.text = text;
+        _rejected = null;
+      });
+
   void _clear() {
     context.read<CashierStore>().reset();
-    _code.clear();
+    _setCode('');
     _focus.requestFocus();
   }
 
@@ -79,7 +85,7 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     _focus.unfocus();
     final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage()));
     if (code == null || !mounted) return;
-    _code.text = code;
+    _setCode(code);
     _check(code);
   }
 
