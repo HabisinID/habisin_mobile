@@ -437,6 +437,25 @@ void main() {
     expect(store.loading, isFalse);
   });
 
+  test('OrderStore: jawaban batal yang terlambat tidak memunculkan pesanan yang sudah dihapus', () async {
+    final cancel = Completer<void>();
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/cancel')) {
+        await cancel.future;
+        return http.Response(jsonEncode(_order(status: 'cancelled')), 200);
+      }
+      if (req.method == 'DELETE') return http.Response('', 204);
+      return http.Response(jsonEncode([_order(status: 'paid')]), 200);
+    });
+    final store = OrderStore();
+    await store.load();
+    final cancelling = store.cancel(store.byId(34)!);
+    await store.remove(store.byId(34)!);
+    cancel.complete();
+    await cancelling;
+    expect(store.byId(34), isNull);
+  });
+
   test('OrderStore: daftar yang dimuat selagi menghapus tidak memunculkannya lagi', () async {
     final delete = Completer<void>();
     ApiService.instance.client = MockClient((req) async {
@@ -546,6 +565,24 @@ void main() {
     final result = await OrderApi.partnerOrders(status: 'paid', limit: 125);
     expect(result.orders, hasLength(101));
     expect(pages, [null, '2']);
+  });
+
+  testWidgets('kasir: setelah serah, cek kode berikutnya yang gagal bisa diulang', (tester) async {
+    _backend((route, body) => switch (route) {
+          'POST partner/verify/check' when body['code'] == 'H7K49' => (200, _verify('match')),
+          'POST partner/verify/check' => (500, {'detail': 'Server sibuk.'}),
+          'POST partner/verify/34/pickup' => (200, _verify('handed_over')),
+          _ => (200, {'results': [], 'waiting': 3}),
+        });
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7K49');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tandai diambil'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('code-input')), 'ACDEF');
+    await tester.pumpAndSettle();
+    expect(find.text('Cek lagi'), findsOneWidget);
+    expect(find.textContaining('Urungkan ·'), findsOneWidget);
   });
 
   testWidgets('kasir: 409 saat menandai menampilkan status terbaru', (tester) async {

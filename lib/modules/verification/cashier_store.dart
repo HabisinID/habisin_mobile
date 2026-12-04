@@ -75,11 +75,11 @@ class CashierStore extends LoadNotifier<({List<VerificationEntry> entries, int w
     if (action == _action) load(); // Verifikasi terakhir & jumlah menunggu ikut berubah
   }
 
-  /// Mengetik kode baru mengosongkan hasil lama, kecuali Urungkan yang masih berjalan.
+  /// Mengetik kode baru mengosongkan hasil lama. Urungkan tetap tersedia lewat [handed].
   void typing() {
     if (result == null && actionError == null) return;
     actionError = null;
-    if (result?.outcome != Outcome.handedOver) result = null;
+    result = null;
     notifyListeners();
   }
 

@@ -157,6 +157,14 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
       // Hasil baru masuk dengan fade + geser sedikit dari bawah.
       AnimatedSwitcher(
         duration: motion(context),
+        // Panel yang sedang memudar tidak boleh menerima ketukan (mis. "Tandai diambil" dua kali).
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final child in previous) IgnorePointer(child: child),
+            ?current,
+          ],
+        ),
         transitionBuilder: (child, animation) => FadeTransition(
           opacity: animation,
           child: SlideTransition(

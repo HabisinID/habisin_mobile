@@ -44,10 +44,13 @@ class _PaymentPageState extends State<PaymentPage> {
       _paying = true;
       _error = null;
     });
+    // Diambil sebelum menunggu: hasil bayar tetap masuk ke daftar walau halaman ini sudah ditutup.
+    final store = context.read<OrderStore>();
+    final account = store.account;
     try {
       final paid = await OrderApi.pay(widget.order.id);
+      if (store.account == account) store.upsert(paid);
       if (!mounted) return;
-      context.read<OrderStore>().upsert(paid);
       openTicket(context, paid);
     } on ApiException catch (e) {
       if (mounted) {

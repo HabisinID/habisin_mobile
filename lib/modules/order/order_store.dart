@@ -29,6 +29,12 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   /// Baca terakhir per pesanan: jawaban yang lebih lama dari baca berikutnya diabaikan.
   final _reads = <int, int>{};
 
+  /// Revisi per pesanan, naik tiap [upsert]: rollback hanya boleh menimpa pratinjaunya sendiri.
+  final _revisions = <int, int>{};
+
+  /// Penanda akun saat ini; aksi yang selesai setelah ganti akun dibandingkan dengan ini.
+  int get account => _account;
+
   @override
   Future<List<Reservation>> fetch() async {
     try {
@@ -51,6 +57,8 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   void upsert(Reservation order) {
     final list = data;
     if (list == null) return; // daftar belum dimuat; akan dimuat saat tab Pesanan dibuka
+    if (_removed.contains(order.id)) return; // jawaban terlambat tidak boleh memunculkan pesanan terhapus
+    _revisions[order.id] = (_revisions[order.id] ?? 0) + 1;
     invalidate();
     final i = list.indexWhere((o) => o.id == order.id);
     data = i < 0 ? [order, ...list] : ([...list]..[i] = order);
@@ -77,9 +85,16 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
   /// Optimistic update: tampilan langsung "Dibatalkan", dikembalikan bila server menolak.
   Future<Reservation> cancel(Reservation order) {
     final account = _account;
+    int? previewed;
     return _optimistic(
-      preview: () => upsert(order.withStatus(OrderStatus.cancelled)),
-      rollback: () => upsert(order),
+      preview: () {
+        upsert(order.withStatus(OrderStatus.cancelled));
+        previewed = _revisions[order.id];
+      },
+      // Bila pesanan ini sudah diperbarui sejak pratinjau (mis. refreshOne), data itu lebih baru: biarkan.
+      rollback: () {
+        if (_revisions[order.id] == previewed) upsert(order);
+      },
       request: () async {
         final cancelled = await OrderApi.cancel(order.id);
         // Akun sudah berganti: cache itu milik akun baru, jangan disentuh.
@@ -143,6 +158,7 @@ class OrderStore extends LoadNotifier<List<Reservation>> {
     _account++;
     _removed.clear();
     _reads.clear();
+    _revisions.clear();
     offline = false;
     TicketCache.clear();
     super.clear();
