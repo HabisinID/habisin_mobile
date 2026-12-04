@@ -143,6 +143,27 @@ void main() {
     expect(f('', 'B8O0'), '');
     expect(f('H7K49', 'H7K49a'), 'A');
     expect(f('H7K49', 'H7K4'), 'H7K4');
+    final rejected = <String>[];
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: 'h7k · 4b'));
+    expect(rejected, ['B']);
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: 'H7K'));
+    expect(rejected.last, '');
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: 'H😀'));
+    expect(rejected.last, '😀'); // utuh, bukan setengah pasangan surrogate
+    rejected.clear();
+    CodeFormatter(onRejected: rejected.add)
+        .formatEditUpdate(const TextEditingValue(text: 'H7'), const TextEditingValue(text: 'H7 '));
+    expect(rejected, isEmpty); // spasi tidak mengubah kode: peringatan lama tetap
+  });
+
+  test('alasan batal mitra wajib dan jelas', () {
+    expect(reasonError('  '), 'Alasan wajib diisi.');
+    expect(reasonError('ok'), isNotNull);
+    expect(reasonError('😀😀😀'), isNotNull); // 3 karakter walau 6 unit UTF-16
+    expect(reasonError('Roti habis'), isNull);
   });
 
   test('bayar ulang setelah jawaban hilang memakai status terbaru', () async {
@@ -231,6 +252,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Tersedia 1 porsi'), findsOneWidget);
     expect(find.text('Bayar Rp8.000'), findsOneWidget);
+  });
+
+  testWidgets('catatan lebih dari 140 karakter: error di kolom dan tombol bayar terkunci', (tester) async {
+    _backend((_, _) => (200, _policy));
+    await _pump(tester, OrderSummaryPage.create(Listing.fromJson(_listing())));
+    await tester.enterText(find.byType(TextField), 'a' * 141);
+    await tester.pumpAndSettle();
+    expect(find.text('Maksimal 140 karakter.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Bayar Rp8.000')).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), 'a' * 140);
+    await tester.pumpAndSettle();
+    expect(find.text('Maksimal 140 karakter.'), findsNothing);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Bayar Rp8.000')).onPressed, isNotNull);
+  });
+
+  testWidgets('kasir: karakter yang tidak dipakai di kode diberi tahu', (tester) async {
+    _backend((_, _) => (200, {'results': [], 'waiting': 0}));
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7B');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('"B" tidak dipakai di kode HABISIN'), findsOneWidget);
+    expect(_log.where((r) => r.startsWith('POST')), isEmpty);
+  });
+
+  testWidgets('kasir: peringatan karakter ditolak tetap terbaca setelah kode dicek', (tester) async {
+    _backend((route, _) => route == 'POST partner/verify/check'
+        ? (200, _verify('match'))
+        : (200, {'results': [], 'waiting': 0}));
+    await _pump(tester, const CashierPage());
+    await tester.enterText(find.byKey(const Key('code-input')), 'H7KB49');
+    await tester.pumpAndSettle();
+    expect(_log, contains('POST partner/verify/check {"code":"H7K49"}'));
+    expect(find.textContaining('"B" tidak dipakai di kode HABISIN'), findsOneWidget);
   });
 
   testWidgets('ubah pesanan pending mengirim PATCH', (tester) async {
@@ -510,6 +564,13 @@ void main() {
     await tester.tap(find.text('Batalkan pesanan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kirim pembatalan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alasan wajib diisi.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'ok');
+    await tester.pumpAndSettle();
+    expect(find.text('Tulis alasan yang jelas, minimal 5 karakter.'), findsOneWidget);
+    await tester.tap(find.text('Kirim pembatalan'));
+    await tester.pumpAndSettle();
     expect(_log.any((r) => r.startsWith('POST')), isFalse);
     await tester.enterText(find.byType(TextField), 'Roti habis');
     await tester.pumpAndSettle();

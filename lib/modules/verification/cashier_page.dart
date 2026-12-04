@@ -22,6 +22,9 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   final _code = TextEditingController();
   final _focus = FocusNode();
 
+  /// Karakter terakhir yang ditolak kotak kode; null = tidak ada peringatan.
+  String? _rejected;
+
   @override
   void initState() {
     super.initState();
@@ -48,7 +51,7 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     final result = store.result;
     if (!mounted || store.actionError != null || result == null) return;
     // Diserahkan: kotak kosong untuk kode berikutnya. Selain itu kode tetap terlihat.
-    _code.text = result.outcome == Outcome.handedOver ? '' : result.code;
+    _setCode(result.outcome == Outcome.handedOver ? '' : result.code);
     HapticFeedback.mediumImpact();
   }
 
@@ -62,9 +65,19 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     if (value.length == 5) _check(value);
   }
 
+  /// Isi kotak dari aplikasi (bukan ketikan). Peringatan karakter ditolak hanya hilang bila kodenya berganti:
+  /// hasil cek untuk kode yang sama tidak boleh menghapusnya sebelum terbaca.
+  void _setCode(String text) => setState(() {
+        if (_code.text != text) _rejected = null;
+        _code.text = text;
+      });
+
   void _clear() {
     context.read<CashierStore>().reset();
-    _code.clear();
+    setState(() {
+      _code.clear();
+      _rejected = null;
+    });
     _focus.requestFocus();
   }
 
@@ -72,7 +85,7 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     _focus.unfocus();
     final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage()));
     if (code == null || !mounted) return;
-    _code.text = code;
+    _setCode(code);
     _check(code);
   }
 
@@ -108,7 +121,20 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
             enabled: !busy,
             outcome: result?.outcome,
             onChanged: _onChanged,
+            onRejected: (chars) => setState(() => _rejected = chars.isEmpty ? null : chars),
           ),
+          if (_rejected != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.sm),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  '"$_rejected" tidak dipakai di kode HABISIN. Kode hanya berisi huruf dan angka berikut: '
+                  '${codeAlphabet.split('').join(' ')}.',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.of(context).error),
+                ),
+              ),
+            ),
           const SizedBox(height: AppSpace.md),
           AppButton.secondary('Pindai QR (kamera)',
               icon: Icons.qr_code_scanner, expand: true, onPressed: busy ? null : _scan),
@@ -168,6 +194,7 @@ class _CodePanel extends StatelessWidget {
     required this.enabled,
     required this.outcome,
     required this.onChanged,
+    required this.onRejected,
   });
 
   final TextEditingController controller;
@@ -175,6 +202,7 @@ class _CodePanel extends StatelessWidget {
   final bool enabled;
   final Outcome? outcome;
   final ValueChanged<String> onChanged;
+  final ValueChanged<String> onRejected;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +276,7 @@ class _CodePanel extends StatelessWidget {
                     enableSuggestions: false,
                     textCapitalization: TextCapitalization.characters,
                     keyboardType: TextInputType.visiblePassword, // keyboard tanpa prediksi kata
-                    inputFormatters: const [CodeFormatter()],
+                    inputFormatters: [CodeFormatter(onRejected: onRejected)],
                     style: const TextStyle(color: Colors.transparent),
                     decoration: const InputDecoration(
                       filled: false,
@@ -269,17 +297,26 @@ class _CodePanel extends StatelessWidget {
 }
 
 /// Kapital, hanya karakter alfabet kode, maksimal 5. Mengetik di kotak penuh memulai kode baru.
+/// [onRejected] dipanggil dengan karakter yang dibuang (mis. "B"), agar kasir tahu kenapa ketikannya
+/// tidak masuk; '' (peringatan hilang) hanya bila kodenya berubah tanpa ada yang ditolak.
 class CodeFormatter extends TextInputFormatter {
-  const CodeFormatter();
+  const CodeFormatter({this.onRejected});
 
-  static String _clean(String s) => s.toUpperCase().split('').where(codeAlphabet.contains).join();
+  final ValueChanged<String>? onRejected;
+
+  // Spasi, titik tengah, dan tanda hubung boleh disalin dari tiket ("H7K · 49"); dibuang tanpa peringatan.
+  static final _separators = RegExp(r'[\s·\-.]');
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final old = oldValue.text;
-    var text = _clean(newValue.text);
+    final typed = newValue.text.toUpperCase().replaceAll(_separators, '');
+    var text = typed.split('').where(codeAlphabet.contains).join();
+    // Per karakter yang terlihat (bukan unit UTF-16), supaya emoji yang ditolak tampil utuh.
+    final rejected = typed.characters.where((ch) => !codeAlphabet.contains(ch)).toSet().join(' ');
     if (old.length == 5 && text.length > 5 && text.startsWith(old)) text = text.substring(5);
     if (text.length > 5) text = text.substring(0, 5);
+    if (rejected.isNotEmpty || text != old) onRejected?.call(rejected);
     return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
   }
 }

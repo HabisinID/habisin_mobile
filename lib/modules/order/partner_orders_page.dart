@@ -251,6 +251,14 @@ class _OrderRow extends StatelessWidget {
   }
 }
 
+/// Alasan batal mitra: wajib dan cukup jelas untuk dibaca pembeli (server: 1–500 karakter).
+String? reasonError(String? value) {
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return 'Alasan wajib diisi.';
+  if (text.characters.length < 5) return 'Tulis alasan yang jelas, minimal 5 karakter.';
+  return null;
+}
+
 /// Detail pesanan + pembatalan oleh mitra (alasan wajib, dikirim ke pembeli).
 class _OrderSheet extends StatefulWidget {
   const _OrderSheet(this.order);
@@ -263,6 +271,7 @@ class _OrderSheet extends StatefulWidget {
 
 class _OrderSheetState extends State<_OrderSheet> {
   final _reason = TextEditingController();
+  final _form = GlobalKey<FormState>();
   bool _cancelling = false;
   bool _busy = false;
   String? _error;
@@ -274,6 +283,7 @@ class _OrderSheetState extends State<_OrderSheet> {
   }
 
   Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return; // pesan error tampil di bawah kolom
     setState(() {
       _busy = true;
       _error = null;
@@ -333,20 +343,21 @@ class _OrderSheetState extends State<_OrderSheet> {
               const SizedBox(height: AppSpace.lg),
               if (_error != null) ErrorBand(_error!),
               if (_cancelling) ...[
-                Text('Alasan pembatalan (wajib)', style: t.labelMedium),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _reason,
-                  autofocus: true,
-                  enabled: !_busy,
-                  maxLines: 3,
-                  maxLength: 500,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(helperText: 'Alasan ditampilkan ke pembeli.'),
+                Form(
+                  key: _form,
+                  child: AppInput(
+                    label: 'Alasan pembatalan (wajib)',
+                    controller: _reason,
+                    autofocus: true,
+                    enabled: !_busy,
+                    maxLines: 3,
+                    maxLength: 500,
+                    help: 'Alasan ditampilkan ke pembeli.',
+                    validator: reasonError,
+                  ),
                 ),
                 const SizedBox(height: AppSpace.sm),
-                AppButton.destructive('Kirim pembatalan',
-                    expand: true, loading: _busy, onPressed: _reason.text.trim().isEmpty ? null : _submit),
+                AppButton.destructive('Kirim pembatalan', expand: true, loading: _busy, onPressed: _submit),
                 const SizedBox(height: AppSpace.sm),
                 AppButton.secondary('Kembali',
                     expand: true, onPressed: _busy ? null : () => setState(() => _cancelling = false)),

@@ -42,6 +42,9 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
   String? _distance; // null = lokasi pembeli belum/tidak diketahui
 
   bool get _free => _listing.price == 0;
+  /// Server menolak catatan di atas 140 karakter; tombol dikunci dan error tampil di kolomnya.
+  // Sama dengan hitungan AppInput, supaya tombol dan pesan error di kolom tidak pernah berbeda pendapat.
+  bool get _noteValid => _note.text.characters.length <= Reservation.noteMaxLength;
   bool get _dirty => _order == null || _quantity != _order!.quantity || _note.text.trim() != _order!.note;
 
   @override
@@ -186,7 +189,7 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
 
   Widget _cta(BuildContext context) {
     final c = AppColors.of(context);
-    final enabled = _blocked.isEmpty;
+    final enabled = _blocked.isEmpty && _noteValid;
     return StickyBar(children: [
       AppButton(
         _free ? 'Klaim gratis' : 'Bayar ${rupiah(_listing.price * _quantity)}',
@@ -328,19 +331,15 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
           ],
         ),
         const SizedBox(height: AppSpace.xl),
-        Text('Catatan untuk toko (opsional)', style: t.titleMedium),
-        const SizedBox(height: 6),
-        // AppInput tidak punya maxLength; server menolak catatan di atas 140 karakter.
-        TextField(
+        AppInput(
+          label: 'Catatan untuk toko (opsional)',
           controller: _note,
           enabled: !locked,
           maxLines: 3,
           maxLength: Reservation.noteMaxLength,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            hintText: 'Misalnya: datang sekitar jam 7 malam',
-            helperText: 'Dibaca kasir saat kamu datang.',
-          ),
+          hint: 'Misalnya: datang sekitar jam 7 malam',
+          help: 'Dibaca kasir saat kamu datang.',
         ),
         const SizedBox(height: AppSpace.lg),
         if (end != null)
