@@ -297,8 +297,8 @@ class _CodePanel extends StatelessWidget {
 }
 
 /// Kapital, hanya karakter alfabet kode, maksimal 5. Mengetik di kotak penuh memulai kode baru.
-/// [onRejected] dipanggil tiap ketikan dengan karakter yang dibuang (mis. "B"; '' bila tidak ada),
-/// agar kasir tahu kenapa ketikannya tidak masuk.
+/// [onRejected] dipanggil dengan karakter yang dibuang (mis. "B"), agar kasir tahu kenapa ketikannya
+/// tidak masuk; '' (peringatan hilang) hanya bila kodenya berubah tanpa ada yang ditolak.
 class CodeFormatter extends TextInputFormatter {
   const CodeFormatter({this.onRejected});
 
@@ -312,10 +312,11 @@ class CodeFormatter extends TextInputFormatter {
     final old = oldValue.text;
     final typed = newValue.text.toUpperCase().replaceAll(_separators, '');
     var text = typed.split('').where(codeAlphabet.contains).join();
-    final rejected = typed.split('').where((ch) => !codeAlphabet.contains(ch)).toSet().join(' ');
-    onRejected?.call(rejected); // '' = tidak ada yang ditolak
+    // Per karakter yang terlihat (bukan unit UTF-16), supaya emoji yang ditolak tampil utuh.
+    final rejected = typed.characters.where((ch) => !codeAlphabet.contains(ch)).toSet().join(' ');
     if (old.length == 5 && text.length > 5 && text.startsWith(old)) text = text.substring(5);
     if (text.length > 5) text = text.substring(0, 5);
+    if (rejected.isNotEmpty || text != old) onRejected?.call(rejected);
     return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
   }
 }
