@@ -1,17 +1,16 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
-import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../order/order_ui.dart';
+import 'cashier_store.dart';
 import 'models/verification.dart';
 import 'scan_page.dart';
-import 'verification_api.dart';
 
-/// Verifikasi kode kasir (Modul 8, desain 8a–8h).
+/// Verifikasi kode kasir (Modul 8, desain 8a–8h). Datanya di [CashierStore];
+/// halaman ini hanya memegang kotak kode (controller & fokus).
 class CashierPage extends StatefulWidget {
   const CashierPage({super.key});
 
@@ -20,21 +19,14 @@ class CashierPage extends StatefulWidget {
 }
 
 class _CashierPageState extends State<CashierPage> with AutoRefresh {
-  static const _undoSeconds = 60;
-
   final _code = TextEditingController();
   final _focus = FocusNode();
-  Timer? _undoTimer;
-  DateTime? _undoUntil;
 
-  VerifyResult? _result;
-  /// Pesanan terakhir yang diserahkan; Urungkan tetap tersedia walau kasir sudah mengecek kode lain.
-  VerifyResult? _handed;
-  List<VerificationEntry>? _recent;
-  int? _waiting;
-  ApiException? _loadError;
-  String? _error;
-  bool _busy = false;
+  /// Karakter terakhir yang ditolak kotak kode; null = tidak ada peringatan.
+  String? _rejected;
+
+  /// Bertambah tiap kali kotak kode perlu digetarkan (karakter atau kode ditolak).
+  int _shakes = 0;
 
   @override
   void initState() {
@@ -46,7 +38,6 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
 
   @override
   void dispose() {
-    _undoTimer?.cancel();
     _focus.removeListener(_onFocus);
     _focus.dispose();
     _code.dispose();
@@ -54,90 +45,42 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   }
 
   @override
-  Future<void> refresh() async {
-    try {
-      final data = await VerificationApi.recent();
-      if (!mounted) return;
-      setState(() {
-        _recent = data.entries;
-        _waiting = data.waiting;
-        _loadError = null;
-      });
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _loadError = e);
-    }
-  }
+  Future<void> refresh() => context.read<CashierStore>().load();
 
-  int get _undoLeft {
-    final until = _undoUntil;
-    if (until == null) return 0;
-    return (until.difference(DateTime.now()).inMilliseconds / 1000).ceil().clamp(0, _undoSeconds);
-  }
-
-  void _startUndo() {
-    _undoTimer?.cancel();
-    // Dihitung dari jam perangkat sejak jawaban tiba, jadi tidak terpengaruh selisih jam server.
-    _undoUntil = DateTime.now().add(const Duration(seconds: _undoSeconds));
-    _undoTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_undoLeft == 0) timer.cancel();
-      setState(() {});
-    });
-  }
-
-  Future<void> _run(Future<VerifyResult> Function() request, {bool undo = false}) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final result = await request();
-      if (!mounted) return;
-      setState(() {
-        _result = result;
-        _waiting = result.waiting;
-        if (result.outcome == Outcome.handedOver) {
-          _code.clear(); // kotak siap untuk kode berikutnya
-          _handed = result;
-          _startUndo();
-        } else {
-          if (undo) {
-            _undoTimer?.cancel();
-            _handed = _undoUntil = null;
-          }
-          _code.text = result.code;
-        }
-      });
-      HapticFeedback.mediumImpact();
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (mounted) await refresh();
+  /// Jalankan aksi kasir, lalu sesuaikan kotak kode dengan hasilnya.
+  Future<void> _run(Future<void> Function(CashierStore store) action) async {
+    final store = context.read<CashierStore>();
+    await action(store);
+    final result = store.result;
+    if (!mounted || store.actionError != null || result == null) return;
+    // Diserahkan: kotak kosong untuk kode berikutnya. Selain itu kode tetap terlihat.
+    _setCode(result.outcome == Outcome.handedOver ? '' : result.code);
+    if (result.outcome != Outcome.match && result.outcome != Outcome.handedOver) setState(() => _shakes++);
+    HapticFeedback.mediumImpact();
   }
 
   void _check(String code) {
     _focus.unfocus();
-    _run(() => VerificationApi.check(code));
+    _run((s) => s.check(code));
   }
 
   void _onChanged(String value) {
-    // Kode baru mengosongkan hasil lama, kecuali Urungkan yang masih berjalan.
-    setState(() {
-      _error = null;
-      if (_result?.outcome != Outcome.handedOver) _result = null;
-    });
+    context.read<CashierStore>().typing();
     if (value.length == 5) _check(value);
   }
 
-  void _undo() => _run(() => VerificationApi.undo(_handed!.order!.id), undo: true);
+  /// Isi kotak dari aplikasi (bukan ketikan). Peringatan karakter ditolak hanya hilang bila kodenya berganti:
+  /// hasil cek untuk kode yang sama tidak boleh menghapusnya sebelum terbaca.
+  void _setCode(String text) => setState(() {
+        if (_code.text != text) _rejected = null;
+        _code.text = text;
+      });
 
   void _clear() {
+    context.read<CashierStore>().reset();
     setState(() {
       _code.clear();
-      _result = null;
-      _error = null;
+      _rejected = null;
     });
     _focus.requestFocus();
   }
@@ -146,84 +89,145 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
     _focus.unfocus();
     final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage()));
     if (code == null || !mounted) return;
-    _code.text = code;
+    _setCode(code);
     _check(code);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final store = context.watch<CashierStore>();
+    final recent = store.data?.entries;
+    final loadError = store.error;
+    final result = store.result;
+    final busy = store.busy;
+    final waiting = store.waiting;
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Verifikasi kode', style: t.titleLarge),
-        Text('${clock(DateTime.now())} WIB${_waiting == null ? '' : ' · $_waiting belum diambil'}', style: t.bodySmall),
+        Text('${clock(DateTime.now())} WIB${waiting == null ? '' : ' · $waiting belum diambil'}', style: t.bodySmall),
       ],
     );
-    final loadError = _loadError;
-    final recent = _recent;
-    final handed = _handed;
+    final handed = store.handed;
+    final input = <Widget>[
+      header,
+      const SizedBox(height: AppSpace.md),
+      if (loadError != null && recent != null) ErrorBand(loadError.message),
+      Shake(
+        trigger: _shakes == 0 ? null : _shakes,
+        child: _CodePanel(
+          controller: _code,
+          focusNode: _focus,
+          enabled: !busy,
+          outcome: result?.outcome,
+          onChanged: _onChanged,
+          onRejected: (chars) => setState(() {
+            _rejected = chars.isEmpty ? null : chars;
+            if (chars.isNotEmpty) _shakes++;
+          }),
+        ),
+      ),
+      if (_rejected != null)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.sm),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              '"$_rejected" tidak dipakai di kode HABISIN. Kode hanya berisi huruf dan angka berikut: '
+              '${codeAlphabet.split('').join(' ')}.',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.of(context).error),
+            ),
+          ),
+        ),
+      const SizedBox(height: AppSpace.md),
+      AppButton.secondary(
+        'Pindai QR (kamera)',
+        icon: Icons.qr_code_scanner,
+        expand: true,
+        onPressed: busy ? null : _scan,
+      ),
+      const SizedBox(height: AppSpace.lg),
+      if (busy) const LinearProgressIndicator(minHeight: 3),
+      if (store.actionError != null) ...[
+        ErrorBand(store.actionError!),
+        if (_code.text.length == 5 && result == null)
+          AppButton.secondary('Cek lagi', expand: true, onPressed: busy ? null : () => _check(_code.text)),
+      ],
+      // Hasil baru masuk dengan fade + geser sedikit dari bawah.
+      AnimatedSwitcher(
+        duration: motion(context),
+        // Panel yang sedang memudar tidak boleh menerima ketukan (mis. "Tandai diambil" dua kali).
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final child in previous) IgnorePointer(child: child),
+            ?current,
+          ],
+        ),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.05), end: Offset.zero).animate(animation),
+            child: child,
+          ),
+        ),
+        child: result != null
+            ? _ResultPanel(
+                result,
+                key: ValueKey((result.outcome, result.code)),
+                busy: busy,
+                undoLeft: store.undoLeft,
+                onPickup: () => _run((s) => s.pickup()),
+                onUndo: () => _run((s) => s.undo()),
+                onClear: _clear,
+              )
+            : !busy && store.actionError == null
+            ? Text(
+                'Menunggu kode. Minta pembeli membuka tiketnya di HABISIN.',
+                key: const ValueKey('waiting'),
+                style: t.bodyMedium?.copyWith(color: AppColors.of(context).textMuted),
+              )
+            : const SizedBox.shrink(),
+      ),
+      if (handed != null && store.undoLeft > 0 && result?.outcome != Outcome.handedOver)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.md),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${TicketStrip.formatCode(handed.code)} diserahkan ke ${handed.order?.buyer ?? 'pembeli'}',
+                  style: t.bodySmall,
+                ),
+              ),
+              AppButton.secondary(
+                'Urungkan · ${store.undoLeft} dtk',
+                icon: Icons.undo,
+                onPressed: busy ? null : () => _run((s) => s.undo()),
+              ),
+            ],
+          ),
+        ),
+    ];
+    final history = <Widget>[
+      const SizedBox(height: AppSpace.xl),
+      const Overline('Verifikasi terakhir'),
+      const SizedBox(height: AppSpace.sm),
+      // Riwayat gagal dimuat tidak boleh menutup kotak kode: kasir tetap bisa melayani.
+      if (recent == null)
+        loadError == null ? loadingView : LoadError(loadError, onRetry: refresh)
+      else if (recent.isEmpty)
+        Text('Belum ada verifikasi.', style: t.bodySmall),
+      for (final e in recent ?? const <VerificationEntry>[]) _RecentRow(e),
+    ];
     return RefreshIndicator(
       onRefresh: refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+      // Tablet: kotak kode & hasil di kiri, Verifikasi terakhir di kanan.
+      child: ResponsiveColumns(
+        left: input,
+        right: history,
         padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.xxxl),
-        children: [
-          header,
-          const SizedBox(height: AppSpace.md),
-          if (loadError != null && recent != null) ErrorBand(loadError.message),
-          _CodePanel(
-            controller: _code,
-            focusNode: _focus,
-            enabled: !_busy,
-            outcome: _result?.outcome,
-            onChanged: _onChanged,
-          ),
-          const SizedBox(height: AppSpace.md),
-          AppButton.secondary('Pindai QR (kamera)',
-              icon: Icons.qr_code_scanner, expand: true, onPressed: _busy ? null : _scan),
-          const SizedBox(height: AppSpace.lg),
-          if (_busy) const LinearProgressIndicator(minHeight: 3),
-          if (_error != null) ...[
-            ErrorBand(_error!),
-            if (_code.text.length == 5 && _result == null)
-              AppButton.secondary('Cek lagi', expand: true, onPressed: _busy ? null : () => _check(_code.text)),
-          ],
-          if (_result != null)
-            _ResultPanel(
-              _result!,
-              busy: _busy,
-              undoLeft: _undoLeft,
-              onPickup: () => _run(() => VerificationApi.pickup(_result!.order!.id)),
-              onUndo: _undo,
-              onClear: _clear,
-            )
-          else if (!_busy && _error == null)
-            Text('Menunggu kode. Minta pembeli membuka tiketnya di HABISIN.',
-                style: t.bodyMedium?.copyWith(color: AppColors.of(context).textMuted)),
-          if (handed != null && _undoLeft > 0 && _result?.outcome != Outcome.handedOver)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.md),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('${TicketStrip.formatCode(handed.code)} diserahkan ke ${handed.order?.buyer ?? 'pembeli'}',
-                        style: t.bodySmall),
-                  ),
-                  AppButton.secondary('Urungkan · $_undoLeft dtk', icon: Icons.undo, onPressed: _busy ? null : _undo),
-                ],
-              ),
-            ),
-          const SizedBox(height: AppSpace.xl),
-          const Overline('Verifikasi terakhir'),
-          const SizedBox(height: AppSpace.sm),
-          // Riwayat gagal dimuat tidak boleh menutup kotak kode: kasir tetap bisa melayani.
-          if (recent == null)
-            loadError == null ? loadingView : LoadError(loadError, onRetry: refresh)
-          else if (recent.isEmpty)
-            Text('Belum ada verifikasi.', style: t.bodySmall),
-          for (final e in recent ?? const <VerificationEntry>[]) _RecentRow(e),
-        ],
       ),
     );
   }
@@ -237,6 +241,7 @@ class _CodePanel extends StatelessWidget {
     required this.enabled,
     required this.outcome,
     required this.onChanged,
+    required this.onRejected,
   });
 
   final TextEditingController controller;
@@ -244,6 +249,7 @@ class _CodePanel extends StatelessWidget {
   final bool enabled;
   final Outcome? outcome;
   final ValueChanged<String> onChanged;
+  final ValueChanged<String> onRejected;
 
   @override
   Widget build(BuildContext context) {
@@ -267,12 +273,14 @@ class _CodePanel extends StatelessWidget {
               color: rejected && text.length == 5
                   ? AppColors.light.error
                   : active
-                      ? c.sticker
-                      : AppColors.light.divider,
+                  ? c.sticker
+                  : AppColors.light.divider,
             ),
           ),
-          child: Text(i < text.length ? text[i] : '',
-              style: AppText.code.copyWith(fontSize: 28, letterSpacing: 0, color: AppColors.light.text)),
+          child: Text(
+            i < text.length ? text[i] : '',
+            style: AppText.code.copyWith(fontSize: 28, letterSpacing: 0, color: AppColors.light.text),
+          ),
         ),
       );
     }
@@ -283,10 +291,14 @@ class _CodePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Kode ambil dari pembeli',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.onInverse)),
-          Text('5 karakter, otomatis dicek setelah karakter ke-5.',
-              style: TextStyle(fontSize: 12, color: c.onInverse.withValues(alpha: 0.8))),
+          Text(
+            'Kode ambil dari pembeli',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.onInverse),
+          ),
+          Text(
+            '5 karakter, otomatis dicek setelah karakter ke-5.',
+            style: TextStyle(fontSize: 12, color: c.onInverse.withValues(alpha: 0.8)),
+          ),
           const SizedBox(height: AppSpace.md),
           Stack(
             children: [
@@ -296,7 +308,10 @@ class _CodePanel extends StatelessWidget {
                     box(0),
                     box(1),
                     box(2),
-                    Text('·', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.onInverse)),
+                    Text(
+                      '·',
+                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.onInverse),
+                    ),
                     box(3),
                     box(4),
                   ],
@@ -317,7 +332,7 @@ class _CodePanel extends StatelessWidget {
                     enableSuggestions: false,
                     textCapitalization: TextCapitalization.characters,
                     keyboardType: TextInputType.visiblePassword, // keyboard tanpa prediksi kata
-                    inputFormatters: const [CodeFormatter()],
+                    inputFormatters: [CodeFormatter(onRejected: onRejected)],
                     style: const TextStyle(color: Colors.transparent),
                     decoration: const InputDecoration(
                       filled: false,
@@ -338,24 +353,37 @@ class _CodePanel extends StatelessWidget {
 }
 
 /// Kapital, hanya karakter alfabet kode, maksimal 5. Mengetik di kotak penuh memulai kode baru.
+/// [onRejected] dipanggil dengan karakter yang dibuang (mis. "B"), agar kasir tahu kenapa ketikannya
+/// tidak masuk; '' (peringatan hilang) hanya bila kodenya berubah tanpa ada yang ditolak.
 class CodeFormatter extends TextInputFormatter {
-  const CodeFormatter();
+  const CodeFormatter({this.onRejected});
 
-  static String _clean(String s) => s.toUpperCase().split('').where(codeAlphabet.contains).join();
+  final ValueChanged<String>? onRejected;
+
+  // Spasi, titik tengah, dan tanda hubung boleh disalin dari tiket ("H7K · 49"); dibuang tanpa peringatan.
+  static final _separators = RegExp(r'[\s·\-.]');
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final old = oldValue.text;
-    var text = _clean(newValue.text);
+    final typed = newValue.text.toUpperCase().replaceAll(_separators, '');
+    var text = typed.split('').where(codeAlphabet.contains).join();
+    // Per karakter yang terlihat (bukan unit UTF-16), supaya emoji yang ditolak tampil utuh.
+    final rejected = typed.characters.where((ch) => !codeAlphabet.contains(ch)).toSet().join(' ');
     if (old.length == 5 && text.length > 5 && text.startsWith(old)) text = text.substring(5);
     if (text.length > 5) text = text.substring(0, 5);
-    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    if (rejected.isNotEmpty || text != old) onRejected?.call(rejected);
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 }
 
 class _ResultPanel extends StatelessWidget {
   const _ResultPanel(
     this.result, {
+    super.key,
     required this.busy,
     required this.undoLeft,
     required this.onPickup,
@@ -376,17 +404,17 @@ class _ResultPanel extends StatelessWidget {
     final (title, icon, color) = switch (result.outcome) {
       Outcome.match => ('Kode cocok', Icons.check_circle_outline, c.success),
       Outcome.handedOver => (
-          'Diserahkan pukul ${clock(o?.pickedUpAt ?? DateTime.now())}',
-          Icons.check_circle_outline,
-          c.success
-        ),
+        'Diserahkan pukul ${clock(o?.pickedUpAt ?? DateTime.now())}',
+        Icons.check_circle_outline,
+        c.success,
+      ),
       Outcome.notFound => ('Tidak ditemukan', Icons.cancel_outlined, c.error),
       Outcome.otherStore => ('Milik toko lain', Icons.storefront_outlined, c.error),
       Outcome.used => (
-          o?.pickedUpAt == null ? 'Sudah dipakai' : 'Sudah dipakai pukul ${clock(o!.pickedUpAt!)}',
-          Icons.warning_amber,
-          c.warning
-        ),
+        o?.pickedUpAt == null ? 'Sudah dipakai' : 'Sudah dipakai pukul ${clock(o!.pickedUpAt!)}',
+        Icons.warning_amber,
+        c.warning,
+      ),
       Outcome.cancelled => ('Pesanan sudah dibatalkan', Icons.block, c.warning),
       Outcome.expired => ('Kode kedaluwarsa', Icons.timer_off_outlined, c.warning),
       Outcome.unpaid => ('Belum dibayar', Icons.schedule, c.warning),
@@ -411,10 +439,15 @@ class _ResultPanel extends StatelessWidget {
                 Icon(icon, color: color),
                 const SizedBox(width: AppSpace.sm),
                 Expanded(
-                  child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color)),
+                  child: Text(
+                    title,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color),
+                  ),
                 ),
-                Text(TicketStrip.formatCode(result.code),
-                    style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+                Text(
+                  TicketStrip.formatCode(result.code),
+                  style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+                ),
               ],
             ),
             const SizedBox(height: AppSpace.sm),
@@ -428,14 +461,21 @@ class _ResultPanel extends StatelessWidget {
               if (result.outcome == Outcome.match)
                 Leader('Dibayar (simulasi)', o.total == 0 ? 'Gratis' : rupiah(o.total)),
               if (result.outcome == Outcome.cancelled) ...[
-                Leader('Dibatalkan oleh', switch (o.cancelledBy) { 'partner' => 'mitra', 'admin' => 'admin', _ => 'pembeli' }),
+                Leader('Dibatalkan oleh', switch (o.cancelledBy) {
+                  'partner' => 'mitra',
+                  'admin' => 'admin',
+                  _ => 'pembeli',
+                }),
                 if (o.cancelledAt != null) Leader('Pukul', clock(o.cancelledAt!)),
                 Leader('Stok listing sekarang', '${o.listingStock} porsi'),
               ],
               Leader('No. pesanan', o.number),
               if (o.note.isNotEmpty) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text('Catatan: ${o.note}', style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
+                Text(
+                  'Catatan: ${o.note}',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: c.text),
+                ),
               ],
             ],
             const SizedBox(height: AppSpace.md),
@@ -450,8 +490,23 @@ class _ResultPanel extends StatelessWidget {
                 ],
               )
             else if (handed)
-              AppButton.secondary(undoLeft > 0 ? 'Urungkan · $undoLeft dtk' : 'Batas urungkan lewat',
-                  icon: Icons.undo, onPressed: undoLeft > 0 && !busy ? onUndo : null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppButton.secondary(
+                    undoLeft > 0 ? 'Urungkan · $undoLeft dtk' : 'Batas urungkan lewat',
+                    icon: Icons.undo,
+                    onPressed: undoLeft > 0 && !busy ? onUndo : null,
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  // Bilah sisa waktu urungkan berkurang halus, bukan melompat tiap detik.
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: undoLeft / CashierStore.undoWindow.inSeconds),
+                    duration: motion(context, 1000),
+                    builder: (_, value, _) => LinearProgressIndicator(value: value, minHeight: 3),
+                  ),
+                ],
+              )
             else
               AppButton.secondary('Kosongkan kotak', expand: true, onPressed: busy ? null : onClear),
           ],
@@ -472,7 +527,9 @@ class _RecentRow extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.divider)),
+      ),
       child: Row(
         children: [
           SizedBox(
@@ -483,14 +540,18 @@ class _RecentRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(e.buyer ?? TicketStrip.formatCode(e.code),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(
+                  e.buyer ?? TicketStrip.formatCode(e.code),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
                 Text(e.listingName == null ? e.outcomeLabel : '${e.listingName} × ${e.quantity}', style: t.bodySmall),
               ],
             ),
           ),
-          Text(e.accepted ? 'Diambil' : 'Ditolak',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: e.accepted ? c.success : c.error)),
+          Text(
+            e.accepted ? 'Diambil' : 'Ditolak',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: e.accepted ? c.success : c.error),
+          ),
         ],
       ),
     );

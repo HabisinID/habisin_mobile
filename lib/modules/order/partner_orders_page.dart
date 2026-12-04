@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../verification/cashier_page.dart';
 import 'models/reservation.dart';
-import 'order_api.dart';
+import 'order_store.dart';
 import 'order_ui.dart';
 
 /// Pesanan masuk mitra (Modul 7, desain 13a–13d).
@@ -17,58 +18,10 @@ class PartnerOrdersPage extends StatefulWidget {
 }
 
 class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh {
-  static const _filters = {
-    'paid': 'Perlu diambil',
-    'pending': 'Menunggu bayar',
-    'all': 'Semua',
-    'history': 'Riwayat',
-  };
-
-  String _filter = 'paid';
-  DateTimeRange? _range;
-  int _pageSize = 25;
-  List<Reservation>? _orders;
-  int _count = 0;
-  Map<String, int> _counts = const {};
-  ApiException? _error;
-  int _generation = 0;
+  static const _filters = {'paid': 'Perlu diambil', 'pending': 'Menunggu bayar', 'all': 'Semua', 'history': 'Riwayat'};
 
   @override
-  Future<void> refresh() async {
-    final generation = ++_generation;
-    String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
-    try {
-      final page = await OrderApi.partnerOrders(
-        status: _filter,
-        limit: _pageSize,
-        from: iso(_range?.start),
-        to: iso(_range?.end),
-      );
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _orders = page.orders;
-        _count = page.count;
-        _counts = page.counts;
-        _error = null;
-      });
-    } on ApiException catch (e) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        if (e.needsLogin) _orders = null;
-        _error = e;
-      });
-    }
-  }
-
-  void _reload(VoidCallback change) {
-    setState(() {
-      change();
-      _orders = null;
-      _error = null;
-      _pageSize = 25;
-    });
-    refresh();
-  }
+  Future<void> refresh() => context.read<PartnerOrderStore>().load();
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
@@ -76,7 +29,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       context: context,
       firstDate: DateTime(now.year - 1, now.month, now.day),
       lastDate: DateTime(now.year, now.month, now.day + 30),
-      initialDateRange: _range,
+      initialDateRange: context.read<PartnerOrderStore>().range,
       helpText: 'Tanggal ambil (WIB)',
       saveText: 'Terapkan',
     );
@@ -85,7 +38,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       showMessage(context, 'Rentang tanggal maksimal 366 hari.');
       return;
     }
-    _reload(() => _range = range);
+    context.read<PartnerOrderStore>().setFilter(range: range);
   }
 
   Future<void> _openDetail(Reservation o) async {
@@ -99,17 +52,18 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) => Scaffold(appBar: AppBar(title: const Text('Verifikasi')), body: const CashierPage()),
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Verifikasi')),
+            body: const CashierPage(),
+          ),
         ),
       );
     } else if (action == 'cancelled') {
       showMessage(context, 'Pesanan dibatalkan. Alasan dikirim ke pembeli dan stok dikembalikan.');
-      await refresh();
     }
   }
 
-  String get _rangeLabel {
-    final r = _range;
+  String _rangeLabel(DateTimeRange? r) {
     if (r == null) return 'Semua tanggal';
     String d(DateTime t) => '${t.day}/${t.month}';
     return d(r.start) == d(r.end) ? d(r.start) : '${d(r.start)} – ${d(r.end)}';
@@ -118,70 +72,89 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final orders = _orders;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Pesanan masuk', style: t.titleLarge),
-                    Text('${_counts['paid'] ?? 0} menunggu · ${_counts['picked_up'] ?? 0} sudah diambil',
-                        style: t.bodySmall),
+    final store = context.watch<PartnerOrderStore>();
+    final orders = store.data?.orders;
+    final counts = store.data?.counts ?? const {};
+    final error = store.error;
+    // Tablet: daftar satu kolom tetap enak dibaca, tidak melebar ke seluruh layar.
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Pesanan masuk', style: t.titleLarge),
+                        Text(
+                          '${counts['paid'] ?? 0} menunggu · ${counts['picked_up'] ?? 0} sudah diambil',
+                          style: t.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _pickRange,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text(_rangeLabel(store.range)),
+                  ),
+                  if (store.range != null)
+                    IconButton(
+                      tooltip: 'Hapus filter tanggal',
+                      onPressed: () => store.setFilter(clearRange: true),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
+              child: Row(
+                children: [
+                  for (final MapEntry(:key, :value) in _filters.entries) ...[
+                    AppChip(
+                      value,
+                      selected: key == store.status,
+                      onSelected: (_) => store.setFilter(status: key),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
                   ],
-                ),
+                ],
               ),
-              TextButton.icon(
-                onPressed: _pickRange,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_rangeLabel),
-              ),
-              if (_range != null)
-                IconButton(
-                  tooltip: 'Hapus filter tanggal',
-                  onPressed: () => _reload(() => _range = null),
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: orders == null
+                  ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
+                  : RefreshIndicator(onRefresh: refresh, child: _list(context, store, orders)),
+            ),
+          ],
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
-          child: Row(
-            children: [
-              for (final MapEntry(:key, :value) in _filters.entries) ...[
-                AppChip(value, selected: key == _filter, onSelected: (_) => _reload(() => _filter = key)),
-                const SizedBox(width: AppSpace.sm),
-              ],
-            ],
-          ),
-        ),
-        Expanded(
-          child: orders == null
-              ? (_error == null ? loadingView : LoadError(_error!, onRetry: refresh))
-              : RefreshIndicator(onRefresh: refresh, child: _list(context, orders)),
-        ),
-      ],
+      ),
     );
   }
 
-  Widget _list(BuildContext context, List<Reservation> orders) {
+  Widget _list(BuildContext context, PartnerOrderStore store, List<Reservation> orders) {
+    final error = store.error;
     final t = Theme.of(context).textTheme;
     final rows = <Widget>[];
     String? day;
     for (final o in orders) {
       final label = relativeDay(o.deadline);
       if (label != day) {
-        rows.add(Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
-          child: Text(label, style: t.titleMedium),
-        ));
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
+            child: Text(label, style: t.titleMedium),
+          ),
+        );
         day = label;
       }
       rows.add(_OrderRow(o, onTap: () => _openDetail(o)));
@@ -190,10 +163,10 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: AppSpace.xxl),
       children: [
-        if (_error != null)
+        if (error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-            child: ErrorBand(_error!.message),
+            child: ErrorBand(error.message),
           ),
         if (orders.isEmpty)
           const StateView(
@@ -202,13 +175,15 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
             message: 'Ubah status atau rentang tanggal untuk melihat pesanan lain.',
           ),
         ...rows,
-        if (orders.length < _count)
+        if (store.canLoadMore)
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
-            child: AppButton.secondary('Muat lebih banyak', expand: true, onPressed: () {
-              setState(() => _pageSize += 25);
-              refresh();
-            }),
+            child: AppButton.secondary(
+              'Muat lebih banyak',
+              expand: true,
+              loading: store.loading,
+              onPressed: store.loadMore,
+            ),
           ),
       ],
     );
@@ -242,7 +217,9 @@ class _OrderRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.divider)),
+          ),
           child: Row(
             children: [
               SizedBox(
@@ -251,11 +228,14 @@ class _OrderRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(clock(o.deadline), style: AppText.mono.copyWith(fontWeight: FontWeight.w700)),
-                    Text(time,
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: urgent ? FontWeight.w700 : null,
-                            color: urgent ? c.urgencyText : c.textMuted)),
+                    Text(
+                      time,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: urgent ? FontWeight.w700 : null,
+                        color: urgent ? c.urgencyText : c.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -263,8 +243,10 @@ class _OrderRow extends StatelessWidget {
                 child: CircleAvatar(
                   radius: 18,
                   backgroundColor: c.primaryTint,
-                  child: Text(initials.toUpperCase(),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.primary)),
+                  child: Text(
+                    initials.toUpperCase(),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.primary),
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpace.md),
@@ -273,14 +255,13 @@ class _OrderRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(o.buyerName, style: t.labelMedium),
-                    Text('${o.quantity}× ${o.listing.name} · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
-                        style: t.bodySmall),
+                    Text(
+                      '${o.quantity}× ${o.listing.name} · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
+                      style: t.bodySmall,
+                    ),
                     if (o.note.isNotEmpty)
                       Text('Catatan: ${o.note}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
-                    if (o.status != OrderStatus.paid) ...[
-                      const SizedBox(height: AppSpace.xs),
-                      StatusBadge(o.status),
-                    ],
+                    if (o.status != OrderStatus.paid) ...[const SizedBox(height: AppSpace.xs), StatusBadge(o.status)],
                   ],
                 ),
               ),
@@ -291,6 +272,14 @@ class _OrderRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Alasan batal mitra: wajib dan cukup jelas untuk dibaca pembeli (server: 1–500 karakter).
+String? reasonError(String? value) {
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return 'Alasan wajib diisi.';
+  if (text.characters.length < 5) return 'Tulis alasan yang jelas, minimal 5 karakter.';
+  return null;
 }
 
 /// Detail pesanan + pembatalan oleh mitra (alasan wajib, dikirim ke pembeli).
@@ -305,6 +294,7 @@ class _OrderSheet extends StatefulWidget {
 
 class _OrderSheetState extends State<_OrderSheet> {
   final _reason = TextEditingController();
+  final _form = GlobalKey<FormState>();
   bool _cancelling = false;
   bool _busy = false;
   String? _error;
@@ -316,12 +306,13 @@ class _OrderSheetState extends State<_OrderSheet> {
   }
 
   Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return; // pesan error tampil di bawah kolom
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await OrderApi.partnerCancel(widget.order.id, _reason.text.trim());
+      await context.read<PartnerOrderStore>().cancel(widget.order, _reason.text.trim());
       if (mounted) Navigator.pop(context, 'cancelled');
     } on ApiException catch (e) {
       if (mounted) {
@@ -340,8 +331,7 @@ class _OrderSheetState extends State<_OrderSheet> {
     final canCancel = o.isActive && DateTime.now().isBefore(o.deadline);
     final cancelText = cancellationText(o);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          AppSpace.lg, 0, AppSpace.lg, AppSpace.lg + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg + MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -375,32 +365,43 @@ class _OrderSheetState extends State<_OrderSheet> {
               const SizedBox(height: AppSpace.lg),
               if (_error != null) ErrorBand(_error!),
               if (_cancelling) ...[
-                Text('Alasan pembatalan (wajib)', style: t.labelMedium),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _reason,
-                  autofocus: true,
-                  enabled: !_busy,
-                  maxLines: 3,
-                  maxLength: 500,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(helperText: 'Alasan ditampilkan ke pembeli.'),
+                Form(
+                  key: _form,
+                  child: AppInput(
+                    label: 'Alasan pembatalan (wajib)',
+                    controller: _reason,
+                    autofocus: true,
+                    enabled: !_busy,
+                    maxLines: 3,
+                    maxLength: 500,
+                    help: 'Alasan ditampilkan ke pembeli.',
+                    validator: reasonError,
+                  ),
                 ),
                 const SizedBox(height: AppSpace.sm),
-                AppButton.destructive('Kirim pembatalan',
-                    expand: true, loading: _busy, onPressed: _reason.text.trim().isEmpty ? null : _submit),
+                AppButton.destructive('Kirim pembatalan', expand: true, loading: _busy, onPressed: _submit),
                 const SizedBox(height: AppSpace.sm),
-                AppButton.secondary('Kembali',
-                    expand: true, onPressed: _busy ? null : () => setState(() => _cancelling = false)),
+                AppButton.secondary(
+                  'Kembali',
+                  expand: true,
+                  onPressed: _busy ? null : () => setState(() => _cancelling = false),
+                ),
               ] else ...[
                 if (o.status == OrderStatus.paid && canCancel) ...[
-                  AppButton('Verifikasi kode',
-                      icon: Icons.qr_code_scanner, expand: true, onPressed: () => Navigator.pop(context, 'verify')),
+                  AppButton(
+                    'Verifikasi kode',
+                    icon: Icons.qr_code_scanner,
+                    expand: true,
+                    onPressed: () => Navigator.pop(context, 'verify'),
+                  ),
                   const SizedBox(height: AppSpace.sm),
                 ],
                 if (canCancel)
-                  AppButton.secondary('Batalkan pesanan',
-                      expand: true, onPressed: () => setState(() => _cancelling = true)),
+                  AppButton.secondary(
+                    'Batalkan pesanan',
+                    expand: true,
+                    onPressed: () => setState(() => _cancelling = true),
+                  ),
               ],
             ],
           ),

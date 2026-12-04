@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/routes.dart';
 import '../../core/services/api_service.dart';
@@ -6,7 +7,7 @@ import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../verification/ticket_page.dart';
 import 'models/reservation.dart';
-import 'order_api.dart';
+import 'order_store.dart';
 import 'order_summary_page.dart';
 import 'order_ui.dart';
 
@@ -19,51 +20,10 @@ class OrderListPage extends StatefulWidget {
 }
 
 class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
-  List<Reservation>? _orders;
-  ApiException? _error;
-  bool _offline = false;
   bool _history = false;
-  final _busy = <int>{};
-  int _generation = 0;
 
   @override
-  Future<void> refresh() async {
-    final generation = ++_generation;
-    try {
-      final orders = await OrderApi.list();
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _orders = orders;
-        _error = null;
-        _offline = false;
-      });
-    } on ApiException catch (e) {
-      final saved = e.isOffline && _orders == null ? await TicketCache.load() : const <Reservation>[];
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        if (e.needsLogin) _orders = null;
-        if (saved.isNotEmpty) _orders = saved;
-        _offline = e.isOffline && _orders != null;
-        _error = e;
-      });
-    }
-  }
-
-  Future<void> _change(Reservation order, Future<void> Function() request, String done) async {
-    _generation++; // abaikan pembacaan yang dimulai sebelum perubahan ini
-    setState(() => _busy.add(order.id));
-    try {
-      try {
-        await request();
-        if (mounted) showMessage(context, done);
-      } on ApiException catch (e) {
-        if (mounted) showMessage(context, e.message);
-      }
-      if (mounted) await refresh();
-    } finally {
-      if (mounted) setState(() => _busy.remove(order.id));
-    }
-  }
+  Future<void> refresh() => context.read<OrderStore>().load();
 
   Future<bool> _confirm(String title, String message, String action) async =>
       await showDialog<bool>(
@@ -83,34 +43,95 @@ class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
       ) ??
       false;
 
+  /// Tampilan sudah berubah duluan (optimistic); di sini hanya memberi kabar hasilnya.
+  Future<void> _change(Future<void> Function() request, String done) async {
+    try {
+      await request();
+      if (mounted) showMessage(context, done);
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, 'Gagal: ${e.message}');
+    }
+  }
+
   Future<void> _cancel(Reservation o) async {
-    if (await _confirm('Batalkan pesanan ini?', '${o.quantity} porsi dikembalikan ke ${o.listing.store}.',
-        'Ya, batalkan')) {
-      await _change(o, () => OrderApi.cancel(o.id), 'Pesanan dibatalkan.');
+    final store = context.read<OrderStore>();
+    if (await _confirm(
+      'Batalkan pesanan ini?',
+      '${o.quantity} porsi dikembalikan ke ${o.listing.store}.',
+      'Ya, batalkan',
+    )) {
+      await _change(() => store.cancel(o), 'Pesanan dibatalkan.');
     }
   }
 
   Future<void> _remove(Reservation o) async {
+    final store = context.read<OrderStore>();
     if (await _confirm('Hapus dari riwayat?', 'Pesanan ${o.number} tidak akan tampil lagi.', 'Hapus')) {
-      await _change(o, () => OrderApi.remove(o.id), 'Pesanan dihapus dari riwayat.');
+      await _change(() => store.remove(o), 'Pesanan dihapus dari riwayat.');
     }
   }
 
   void _open(Reservation o) => Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => o.status == OrderStatus.pending ? OrderSummaryPage.edit(o) : TicketPage(o),
-        ),
-      );
+    context,
+    MaterialPageRoute(builder: (_) => o.status == OrderStatus.pending ? OrderSummaryPage.edit(o) : TicketPage(o)),
+  );
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final c = AppColors.of(context);
-    final orders = _orders;
-    final active = [...?orders?.where((o) => o.isActive)]..sort((a, b) => a.deadline.compareTo(b.deadline));
-    final history = [...?orders?.where((o) => !o.isActive)];
+    final store = context.watch<OrderStore>();
+    final orders = store.data;
+    final error = store.error;
+    final active = store.active;
+    final history = store.history;
     final shown = _history ? history : active;
+    final cards = <Widget>[
+      if (store.offline || error != null)
+        ErrorBand(
+          store.offline || error!.isOffline
+              ? 'Kamu sedang offline. Data di bawah mungkin belum yang terbaru.'
+              : error.message,
+        ),
+      if (shown.isEmpty)
+        StateView(
+          icon: Icons.receipt_long_outlined,
+          title: _history ? 'Riwayat masih kosong.' : 'Belum ada pesanan aktif.',
+          message: 'Cari makanan di dekatmu lewat tab Jelajahi.',
+        ),
+      for (final o in shown) ...[
+        if (_history)
+          _HistoryCard(o, onOpen: () => _open(o), onRemove: () => _remove(o))
+        else
+          _ActiveCard(o, onOpen: () => _open(o), onCancel: () => _cancel(o)),
+        const SizedBox(height: AppSpace.md),
+      ],
+      if (!_history) ...[
+        Text('Pesanan yang selesai diambil, dibatalkan, atau kedaluwarsa pindah ke Riwayat.', style: t.bodySmall),
+      ],
+    ];
+    final legend = <Widget>[
+      const Overline('Arti status'),
+      const SizedBox(height: AppSpace.sm),
+      for (final (status, text) in const [
+        (OrderStatus.paid, 'Sudah dibayar. Bisa dibatalkan sampai 30 menit sebelum batas.'),
+        (OrderStatus.pickedUp, 'Kasir sudah memverifikasi kodemu.'),
+        (OrderStatus.cancelled, 'Porsi dikembalikan ke toko.'),
+        (OrderStatus.expired, 'Tidak diambil sampai batas ambil.'),
+      ])
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.sm),
+          child: Row(
+            children: [
+              SizedBox(width: 116, child: StatusBadge(status)),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Text(text, style: TextStyle(fontSize: 12, color: c.textMuted)),
+              ),
+            ],
+          ),
+        ),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -134,54 +155,22 @@ class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
           ),
         Expanded(
           child: orders == null
-              ? (_error == null ? loadingView : LoadError(_error!, onRetry: refresh))
+              ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
               : RefreshIndicator(
                   onRefresh: refresh,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(AppSpace.lg),
-                    children: [
-                      if (_error != null)
-                        ErrorBand(_offline
-                            ? 'Kamu sedang offline. Data di bawah mungkin belum yang terbaru.'
-                            : _error!.message),
-                      if (shown.isEmpty)
-                        StateView(
-                          icon: Icons.receipt_long_outlined,
-                          title: _history ? 'Riwayat masih kosong.' : 'Belum ada pesanan aktif.',
-                          message: 'Cari makanan di dekatmu lewat tab Jelajahi.',
-                        ),
-                      for (final o in shown) ...[
-                        if (_history)
-                          _HistoryCard(o, busy: _busy.contains(o.id), onOpen: () => _open(o), onRemove: () => _remove(o))
-                        else
-                          _ActiveCard(o, busy: _busy.contains(o.id), onOpen: () => _open(o), onCancel: () => _cancel(o)),
-                        const SizedBox(height: AppSpace.md),
+                  // Ganti tab dengan fade; tablet: "Arti status" selalu di kolom kanan (desain desktop).
+                  child: AnimatedSwitcher(
+                    duration: motion(context, 200),
+                    child: ResponsiveColumns(
+                      key: ValueKey(_history),
+                      left: cards,
+                      right: legend,
+                      // Ponsel: "Arti status" hanya di tab Aktif, di bawah kartu.
+                      narrow: [
+                        ...cards,
+                        if (!_history) ...[const SizedBox(height: AppSpace.xl), ...legend],
                       ],
-                      if (!_history) ...[
-                        Text('Pesanan yang selesai diambil, dibatalkan, atau kedaluwarsa pindah ke Riwayat.',
-                            style: t.bodySmall),
-                        const SizedBox(height: AppSpace.xl),
-                        const Overline('Arti status'),
-                        const SizedBox(height: AppSpace.sm),
-                        for (final (status, text) in const [
-                          (OrderStatus.paid, 'Sudah dibayar. Bisa dibatalkan sampai 30 menit sebelum batas.'),
-                          (OrderStatus.pickedUp, 'Kasir sudah memverifikasi kodemu.'),
-                          (OrderStatus.cancelled, 'Porsi dikembalikan ke toko.'),
-                          (OrderStatus.expired, 'Tidak diambil sampai batas ambil.'),
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: AppSpace.sm),
-                            child: Row(
-                              children: [
-                                SizedBox(width: 116, child: StatusBadge(status)),
-                                const SizedBox(width: AppSpace.md),
-                                Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: c.textMuted))),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
         ),
@@ -205,10 +194,13 @@ class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
                 bottom: BorderSide(color: selected ? c.primary : c.divider, width: selected ? 2 : 1),
               ),
             ),
-            child: Text(label,
-                style: TextStyle(
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? c.primary : c.textMuted)),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? c.primary : c.textMuted,
+              ),
+            ),
           ),
         ),
       ),
@@ -218,10 +210,9 @@ class _OrderListPageState extends State<OrderListPage> with AutoRefresh {
 
 /// Kartu gelap pesanan aktif dengan jam ambil, kode, dan sumbu sisa waktu.
 class _ActiveCard extends StatelessWidget {
-  const _ActiveCard(this.o, {required this.busy, required this.onOpen, required this.onCancel});
+  const _ActiveCard(this.o, {required this.onOpen, required this.onCancel});
 
   final Reservation o;
-  final bool busy;
   final VoidCallback onOpen, onCancel;
 
   @override
@@ -251,13 +242,19 @@ class _ActiveCard extends StatelessWidget {
                     StatusBadge(o.status),
                   ],
                 ),
-                Text(pickupWindow(o.pickupStart, o.deadline),
-                    style: AppText.mono.copyWith(fontSize: 30, fontWeight: FontWeight.w700, color: c.onInverse)),
+                Text(
+                  pickupWindow(o.pickupStart, o.deadline),
+                  style: AppText.mono.copyWith(fontSize: 30, fontWeight: FontWeight.w700, color: c.onInverse),
+                ),
                 const SizedBox(height: AppSpace.sm),
-                Text(o.listing.store,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.onInverse)),
-                Text('${o.listing.name} · ${o.quantity} porsi · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
-                    style: TextStyle(fontSize: 14, color: muted)),
+                Text(
+                  o.listing.store,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.onInverse),
+                ),
+                Text(
+                  '${o.listing.name} · ${o.quantity} porsi · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
+                  style: TextStyle(fontSize: 14, color: muted),
+                ),
                 Divider(height: AppSpace.xl, color: c.onInverse.withValues(alpha: 0.2)),
                 Row(
                   children: [
@@ -268,13 +265,17 @@ class _ActiveCard extends StatelessWidget {
                               children: [
                                 Overline('Kode · tunjukkan ke kasir', color: muted),
                                 FittedBox(
-                                  child: Text(TicketStrip.formatCode(o.code),
-                                      style: AppText.code.copyWith(fontSize: 28, color: c.inverseAccent)),
+                                  child: Text(
+                                    TicketStrip.formatCode(o.code),
+                                    style: AppText.code.copyWith(fontSize: 28, color: c.inverseAccent),
+                                  ),
                                 ),
                               ],
                             )
-                          : Text('Bayar sebelum ${clock(o.payBefore)}',
-                              style: TextStyle(fontWeight: FontWeight.w700, color: c.inverseAccent)),
+                          : Text(
+                              'Bayar sebelum ${clock(o.payBefore)}',
+                              style: TextStyle(fontWeight: FontWeight.w700, color: c.inverseAccent),
+                            ),
                     ),
                     const SizedBox(width: AppSpace.sm),
                     TextButton(
@@ -284,7 +285,7 @@ class _ActiveCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
                       ),
-                      onPressed: busy ? null : onOpen,
+                      onPressed: onOpen,
                       child: Text(paid ? 'Buka tiket ›' : 'Lanjutkan ›'),
                     ),
                   ],
@@ -292,14 +293,16 @@ class _ActiveCard extends StatelessWidget {
                 if (o.canCancel(now))
                   TextButton(
                     style: TextButton.styleFrom(foregroundColor: muted, padding: EdgeInsets.zero),
-                    onPressed: busy ? null : onCancel,
-                    child: Text(busy ? 'Memproses…' : 'Batalkan pesanan'),
+                    onPressed: onCancel,
+                    child: const Text('Batalkan pesanan'),
                   )
                 else
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpace.md),
-                    child: Text('Pembatalan ditutup ${clock(o.cancelUntil)}',
-                        style: TextStyle(fontSize: 12, color: muted)),
+                    child: Text(
+                      'Pembatalan ditutup ${clock(o.cancelUntil)}',
+                      style: TextStyle(fontSize: 12, color: muted),
+                    ),
                   ),
               ],
             ),
@@ -317,10 +320,9 @@ class _ActiveCard extends StatelessWidget {
 }
 
 class _HistoryCard extends StatelessWidget {
-  const _HistoryCard(this.o, {required this.busy, required this.onOpen, required this.onRemove});
+  const _HistoryCard(this.o, {required this.onOpen, required this.onRemove});
 
   final Reservation o;
-  final bool busy;
   final VoidCallback onOpen, onRemove;
 
   @override
@@ -340,7 +342,9 @@ class _HistoryCard extends StatelessWidget {
       child: InkWell(
         onTap: onOpen,
         child: Container(
-          decoration: BoxDecoration(border: Border(left: BorderSide(color: color, width: 4))),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: color, width: 4)),
+          ),
           padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.sm, AppSpace.sm),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,8 +358,10 @@ class _HistoryCard extends StatelessWidget {
               ),
               Text(clock(at), style: AppText.mono.copyWith(fontSize: 22, fontWeight: FontWeight.w700)),
               Text(o.listing.store, style: t.titleMedium),
-              Text('${o.listing.name} · ${o.quantity} porsi · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
-                  style: t.bodySmall),
+              Text(
+                '${o.listing.name} · ${o.quantity} porsi · ${o.isFree ? 'Gratis' : rupiah(o.total)}',
+                style: t.bodySmall,
+              ),
               if (note != null) Text(note, style: TextStyle(fontSize: 12, color: c.error)),
               Row(
                 children: [
@@ -370,7 +376,7 @@ class _HistoryCard extends StatelessWidget {
                     ),
                   IconButton(
                     tooltip: 'Hapus dari riwayat',
-                    onPressed: busy ? null : onRemove,
+                    onPressed: onRemove,
                     icon: Icon(Icons.delete_outline, color: c.textMuted),
                   ),
                 ],

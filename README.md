@@ -302,6 +302,7 @@ lib/
 ├── core/                         # Kode bersama (jangan diubah tanpa diskusi tim)
 │   ├── theme.dart                # Token design.pen: AppColors (terang & gelap), AppSpace, AppRadius, AppShadow, AppText, AppTheme
 │   ├── session.dart              # Peran aktif (Pembeli/Mitra/Admin) & mode tema
+│   ├── state.dart                # Provider: AppProviders (daftar provider) & LoadNotifier (loading/berhasil/error)
 │   ├── routes.dart               # Named route halaman di luar tab
 │   └── widgets/
 │       ├── home_shell.dart       # Scaffold utama: bottom navigation per peran
@@ -338,6 +339,9 @@ Tema dan komponen di `lib/core/` sudah disamakan dengan frame **Fondasi · Brief
 | Bottom nav | `BottomNav` (di `home_shell.dart`, sesuai Nav/Pembeli & Nav/Mitra) | `NavigationBar` bawaan |
 | Loading / kosong / error | `StateView.loading()`, `StateView(...)`, `StateView.error(onAction: …)` | Spinner/teks sendiri-sendiri |
 | Format harga | `rupiah(8000)` → `Rp8.000` | |
+| Request ke API | `ApiService.instance.request('GET', 'path')`, melempar `ApiException` (`status`, `message`, `isOffline`, `needsLogin`) | `http.get` sendiri (cookie sesi & CSRF tidak ikut) |
+| Data dari API (state) | Turunkan `LoadNotifier<T>` (`core/state.dart`), isi `fetch()`, daftarkan satu baris di `AppProviders`; di halaman `context.watch<…>()` lalu cek `data` / `error` / `loading` | `setState` + `try/catch` di tiap halaman |
+| Gagal memuat / belum login | `LoadError(error, onRetry: …)` (otomatis ajakan **Masuk** untuk 401/403), `ErrorBand('…')`, `showMessage(context, '…')` | |
 
 Komponen bawaan Material (`FilledButton`, `OutlinedButton`, `TextFormField`, `FilterChip`, `SegmentedButton`, `Card`, `AppBar`, `SnackBar`, bottom sheet, dialog) juga sudah ditata lewat `AppTheme`, sehingga otomatis mengikuti desain.
 

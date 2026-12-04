@@ -3,8 +3,13 @@
 /// Lihat semuanya di halaman Akun → "Galeri komponen".
 library;
 
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../routes.dart';
+import '../services/api_service.dart';
 import '../theme.dart';
 
 /// Format rupiah tanpa desimal: 8000 → `Rp8.000`.
@@ -80,6 +85,9 @@ class AppInput extends StatelessWidget {
     this.prefixIcon,
     this.suffix,
     this.textInputAction,
+    this.maxLength,
+    this.enabled = true,
+    this.autofocus = false,
   });
 
   final String label;
@@ -95,6 +103,18 @@ class AppInput extends StatelessWidget {
   final Widget? suffix;
   final TextInputAction? textInputAction;
 
+  /// Batas karakter: penghitung tampil, dan lebih dari batas = error di bawah kolom
+  /// (teks tidak dipotong diam-diam, jadi pengguna tahu apa yang harus diperbaiki).
+  final int? maxLength;
+  final bool enabled;
+  final bool autofocus;
+
+  String? _validate(String? value) {
+    final max = maxLength;
+    if (max != null && (value ?? '').characters.length > max) return 'Maksimal $max karakter.';
+    return validator?.call(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -104,8 +124,14 @@ class AppInput extends StatelessWidget {
         const SizedBox(height: 6),
         TextFormField(
           controller: controller,
-          validator: validator,
+          validator: _validate,
+          // Error muncul begitu pengguna mengetik, bukan baru saat tombol ditekan.
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           onChanged: onChanged,
+          maxLength: maxLength,
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          enabled: enabled,
+          autofocus: autofocus,
           keyboardType: keyboardType,
           obscureText: obscureText,
           maxLines: maxLines,
@@ -596,4 +622,142 @@ class StateView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Snackbar singkat; menggantikan snackbar sebelumnya.
+void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(message)));
+
+/// Gagal memuat: ajakan masuk bila server menolak sesi, selain itu coba lagi.
+class LoadError extends StatelessWidget {
+  const LoadError(this.error, {super.key, required this.onRetry});
+
+  final ApiException error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!error.needsLogin) return StateView.error(message: error.message, onAction: onRetry);
+    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain (mis. mitra belum disetujui) dipakai apa adanya.
+    final anonymous = error.message.startsWith('Authentication credentials');
+    return StateView(
+      icon: Icons.lock_outline,
+      title: anonymous ? 'Masuk dulu, ya' : 'Akses ditolak',
+      message: anonymous ? 'Halaman ini butuh akun HABISIN.' : error.message,
+      action: 'Masuk',
+      onAction: () async {
+        await Navigator.pushNamed(context, AppRoutes.login);
+        onRetry();
+      },
+    );
+  }
+}
+
+/// Pita pesan error inline.
+class ErrorBand extends StatelessWidget {
+  const ErrorBand(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: AppSpace.md),
+        padding: const EdgeInsets.all(AppSpace.md),
+        decoration: BoxDecoration(color: c.errorTint, borderRadius: BorderRadius.circular(AppRadius.sm)),
+        child: Text(message, style: TextStyle(color: c.error, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+/// Mulai lebar ini (tablet, ponsel landscape) halaman memakai dua kolom.
+const wideBreakpoint = 720.0;
+
+/// Durasi animasi; nol bila pengguna mematikan animasi di setelan aksesibilitas sistem.
+Duration motion(BuildContext context, [int milliseconds = 250]) =>
+    MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: milliseconds);
+
+/// Satu daftar gulir di ponsel; dua kolom yang digulir terpisah di layar lebar.
+/// [narrow] mengatur urutan di ponsel bila berbeda dari [left] lalu [right].
+class ResponsiveColumns extends StatelessWidget {
+  const ResponsiveColumns({
+    super.key,
+    required this.left,
+    required this.right,
+    this.narrow,
+    this.rightWidth = 380,
+    this.padding = const EdgeInsets.all(AppSpace.lg),
+  });
+
+  final List<Widget> left, right;
+  final List<Widget>? narrow;
+  final double rightWidth;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        ListView list(List<Widget> children) =>
+            ListView(physics: const AlwaysScrollableScrollPhysics(), padding: padding, children: children);
+        if (box.maxWidth < wideBreakpoint) return list(narrow ?? [...left, ...right]);
+        return Align(
+          alignment: Alignment.topCenter,
+          // Batas lebar: baris teks tidak terlalu panjang di tablet besar.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: list(left)),
+                SizedBox(width: rightWidth, child: list(right)),
+              ],
+            ),
+          ),
+        );
+      });
+}
+
+/// Menggetarkan [child] setiap [trigger] berganti ke nilai bukan-null (mis. kode ditolak).
+class Shake extends StatefulWidget {
+  const Shake({super.key, required this.trigger, required this.child});
+
+  final Object? trigger;
+  final Widget child;
+
+  @override
+  State<Shake> createState() => _ShakeState();
+}
+
+class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+
+  @override
+  void didUpdateWidget(Shake old) {
+    super.didUpdateWidget(old);
+    if (widget.trigger != null && widget.trigger != old.trigger && !MediaQuery.disableAnimationsOf(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        child: widget.child,
+        builder: (context, child) {
+          final t = _controller.value;
+          // Tiga ayunan yang makin kecil.
+          return Transform.translate(offset: Offset(math.sin(t * math.pi * 6) * 8 * (1 - t), 0), child: child);
+        },
+      );
 }

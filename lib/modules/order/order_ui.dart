@@ -7,8 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../../core/routes.dart';
-import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../catalog/models/listing.dart';
@@ -58,10 +56,6 @@ String distanceLabel(Listing listing, LatLng from) {
   return m < 1000 ? '${(m / 10).round() * 10} m' : '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
 }
 
-void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(message)));
-
 /// Memuat data saat tab terlihat / app dibuka lagi, lalu berkala selama terlihat.
 /// Tab tersembunyi di IndexedStack dan halaman yang tertutup route lain tidak melakukan polling.
 mixin AutoRefresh<T extends StatefulWidget> on State<T> {
@@ -109,53 +103,6 @@ mixin AutoRefresh<T extends StatefulWidget> on State<T> {
     _poll?.cancel();
     _lifecycle.dispose();
     super.dispose();
-  }
-}
-
-/// Gagal memuat: ajakan masuk bila server menolak sesi, selain itu coba lagi.
-class LoadError extends StatelessWidget {
-  const LoadError(this.error, {super.key, required this.onRetry});
-
-  final ApiException error;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!error.needsLogin) return StateView.error(message: error.message, onAction: onRetry);
-    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain (mis. mitra belum disetujui) dipakai apa adanya.
-    final anonymous = error.message.startsWith('Authentication credentials');
-    return StateView(
-      icon: Icons.lock_outline,
-      title: anonymous ? 'Masuk dulu, ya' : 'Akses ditolak',
-      message: anonymous ? 'Halaman ini butuh akun HABISIN.' : error.message,
-      action: 'Masuk',
-      onAction: () async {
-        await Navigator.pushNamed(context, AppRoutes.login);
-        onRetry();
-      },
-    );
-  }
-}
-
-/// Pita pesan error inline.
-class ErrorBand extends StatelessWidget {
-  const ErrorBand(this.message, {super.key});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(color: c.errorTint, borderRadius: BorderRadius.circular(AppRadius.sm)),
-        child: Text(message, style: TextStyle(color: c.error, fontWeight: FontWeight.w600)),
-      ),
-    );
   }
 }
 
