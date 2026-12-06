@@ -369,24 +369,27 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
 
   Widget _buildListingItem(BuildContext context, Listing item) {
     final ratio = item.pickupEnd != null ? (item.timeLeft.inMinutes / 180).clamp(0.0, 1.0) : 1.0;
-    return ListingRow(
-      title: item.name,
-      shop: item.category,
-      deadline: item.deadlineFormatted,
-      price: item.price,
-      normalPrice: item.originalPrice > 0 ? item.originalPrice : null,
-      stockLabel: '${item.stock} porsi tersisa',
-      imageUrl: item.image,
-      timeLeft: ratio,
-      onTap: () {
-        // Buka Detail Produk (2a–2f) lalu muat ulang stok toko saat kembali
-        Navigator.push<void>(
-          context,
-          MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
-        ).then((_) {
-          if (mounted) _loadStore();
-        });
-      },
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+      child: ListingRow(
+        title: item.name,
+        shop: item.category,
+        deadline: item.deadlineFormatted,
+        price: item.price,
+        normalPrice: item.originalPrice > 0 ? item.originalPrice : null,
+        stockLabel: '${item.stock} porsi tersisa',
+        imageUrl: item.image,
+        timeLeft: ratio,
+        onTap: () {
+          // Buka Detail Produk (2a–2f) lalu muat ulang stok toko saat kembali
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
+          ).then((_) {
+            if (mounted) _loadStore();
+          });
+        },
+      ),
     );
   }
 
