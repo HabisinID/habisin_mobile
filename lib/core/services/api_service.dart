@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
@@ -78,18 +79,22 @@ class ApiService {
     return _csrfToken ?? '';
   }
 
-  /// Header standar untuk setiap request
+  /// Header standar untuk setiap request (lewati Referer/Cookie di Web karena diblokir browser).
   Map<String, String> _buildHeaders({bool isJson = true}) {
     final headers = <String, String>{
-      'Referer': 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/',
       'Accept': 'application/json',
     };
+    if (!kIsWeb) {
+      headers['Referer'] = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/';
+    }
     if (isJson) {
       headers['Content-Type'] = 'application/json';
     }
-    final cookie = _cookieHeader;
-    if (cookie.isNotEmpty) {
-      headers['Cookie'] = cookie;
+    if (!kIsWeb) {
+      final cookie = _cookieHeader;
+      if (cookie.isNotEmpty) {
+        headers['Cookie'] = cookie;
+      }
     }
     if (_csrfToken != null && _csrfToken!.isNotEmpty) {
       headers['X-CSRFToken'] = _csrfToken!;
@@ -111,7 +116,12 @@ class ApiService {
       if (data != null) req.body = jsonEncode(data);
       response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 15));
     } on Exception {
-      throw const ApiException('Koneksi terputus. Periksa internet, lalu coba lagi.');
+      // Di Flutter Web, backend PWS tanpa header CORS memicu ClientException
+      throw ApiException(
+        kIsWeb
+            ? 'Gagal mengakses API dari browser (diblokir CORS PWS). Jalankan di Android, iOS, atau macOS.'
+            : 'Koneksi terputus. Periksa internet, lalu coba lagi.',
+      );
     }
     _updateCookies(response);
 
