@@ -29,12 +29,37 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
       ApiService.instance.fetchPartnerListings(),
       ApiService.instance.fetchPartnerStores().catchError((_) => const <StoreDetail>[]),
     ]);
-    stores = results[1] as List<StoreDetail>;
+    final listings = results[0] as List<Listing>;
+    final fetchedStores = results[1] as List<StoreDetail>;
+
+    // Jika belum login (403 -> fetchedStores kosong), bentuk daftar toko dari listing demo agar UI multi-toko tetap bisa diuji
+    if (fetchedStores.isNotEmpty) {
+      stores = fetchedStores;
+    } else {
+      final seen = <int, StoreDetail>{};
+      for (final item in listings) {
+        if (item.storeId > 0 && !seen.containsKey(item.storeId)) {
+          seen[item.storeId] = StoreDetail(
+            id: item.storeId,
+            name: item.store,
+            description: '',
+            address: item.address,
+            openingTime: '',
+            closingTime: '',
+            latitude: item.latitude,
+            longitude: item.longitude,
+            isOpen: item.storeSummary?.isOpen ?? true,
+          );
+        }
+      }
+      stores = seen.values.toList();
+    }
+
     // Reset filter toko jika toko terpilih sudah tidak ada
     if (selectedStoreId != null && !stores.any((s) => s.id == selectedStoreId)) {
       selectedStoreId = null;
     }
-    return results[0] as List<Listing>;
+    return listings;
   }
 
   List<Listing> get allItems => data ?? const <Listing>[];
@@ -74,6 +99,30 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
     if (filter == next) return;
     filter = next;
     notifyListeners();
+  }
+
+  /// Buat listing baru di satu atau beberapa toko sekaligus secara inklusif (`POST /api/partner/listings`).
+  Future<List<Listing>> createForStores(
+    List<int> storeIds,
+    Map<String, dynamic> payload, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final targets = storeIds.isEmpty ? <int?>[null] : storeIds.cast<int?>();
+    final created = <Listing>[];
+    for (final sid in targets) {
+      final body = <String, dynamic>{
+        ...payload,
+        'store_id': ?sid,
+      };
+      created.add(await ApiService.instance.createPartnerListing(
+        body,
+        imageBytes: imageBytes,
+        imageFileName: imageFileName,
+      ));
+    }
+    await load(); // Muat ulang inventaris sekali setelah semua toko selesai ditayangkan
+    return created;
   }
 
   /// Buat listing baru (`POST /api/partner/listings`, JSON atau multipart foto) lalu segarkan daftar.

@@ -160,6 +160,28 @@ void main() {
     expect(store.filteredItems.length, 3);
   });
 
+  test('PartnerListingStore.createForStores mengirim POST terpisah untuk tiap toko terpilih', () async {
+    final postedStoreIds = <int>[];
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/api/auth/csrf')) {
+        return http.Response('{"csrfToken":"t"}', 200);
+      }
+      if (req.url.path.endsWith('/api/partner/listings') && req.method == 'POST') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        postedStoreIds.add(body['store_id'] as int);
+        return http.Response(jsonEncode(_partnerListingsJson.first), 201);
+      }
+      if (req.url.path.endsWith('/api/partner/listings') && req.method == 'GET') {
+        return http.Response(jsonEncode(_partnerListingsJson), 200);
+      }
+      return http.Response('{"stores":[]}', 200);
+    });
+
+    final store = PartnerListingStore();
+    await store.createForStores([10, 20], {'name': 'Roti Sisir', 'price': 8000});
+    expect(postedStoreIds, [10, 20]);
+  });
+
   for (final (label, size, theme) in [
     ('ponsel 390 terang', const Size(390, 844), AppTheme.light),
     ('ponsel 390 gelap', const Size(390, 844), AppTheme.dark),

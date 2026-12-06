@@ -55,7 +55,8 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
   bool _showPhotoHelp = false;
 
   // State bisnis & jadwal (WIB)
-  int? _selectedStoreId;
+  int? _selectedStoreId; // Dipakai saat mode Ubah (1 listing = 1 toko)
+  final Set<int> _selectedStoreIds = {}; // Dipakai saat mode Tambah (inklusif >= 1 toko)
   String _category = 'Makanan berat';
   bool _isDonation = false;
   int _stock = 5;
@@ -122,7 +123,9 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       _stock = item.stock;
     } else if (partnerStores.isNotEmpty) {
       final openStore = partnerStores.where((s) => s.isOpen && !s.isPermanentlyClosed).firstOrNull;
-      _selectedStoreId = (openStore ?? partnerStores.first).id;
+      final defaultStore = openStore ?? partnerStores.first;
+      _selectedStoreId = defaultStore.id;
+      _selectedStoreIds.add(defaultStore.id); // Pilih toko aktif pertama secara bawaan
     }
   }
 
@@ -197,7 +200,12 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       _storageCtrl.text = src.storageNotes;
       _allergensCtrl.text = src.allergens;
       _buyerNotesCtrl.text = src.buyerNotes;
-      if (src.storeId > 0) _selectedStoreId = src.storeId;
+      if (src.storeId > 0) {
+        _selectedStoreId = src.storeId;
+        _selectedStoreIds
+          ..clear()
+          ..add(src.storeId);
+      }
     });
     showMessage(context, 'Data disalin dari "${src.name}". Sesuaikan jadwal & stok.');
   }
@@ -243,6 +251,13 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
   Future<void> _submit() async {
     setState(() => _serverError = null);
     if (!_formKey.currentState!.validate()) return;
+
+    // Validasi pilihan toko penjual (mode Tambah mendukung multi-toko inklusif)
+    final availableStores = context.read<PartnerListingStore>().stores;
+    if (!_isEditing && availableStores.isNotEmpty && _selectedStoreIds.isEmpty) {
+      setState(() => _serverError = 'Pilih minimal satu toko penjual.');
+      return;
+    }
 
     // Validasi foto wajib (khusus mode Upload foto)
     final hasExistingPhoto = _isEditing && (widget.editing!.image?.isNotEmpty ?? false);
@@ -309,16 +324,22 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
           imageFileName: _pickedFileName,
         );
       } else {
-        await store.create(
+        await store.createForStores(
+          _selectedStoreIds.toList(),
           payload,
           imageBytes: _useUpload ? _pickedBytes : null,
           imageFileName: _pickedFileName,
         );
       }
       if (!mounted) return;
+      final storeCount = _selectedStoreIds.length;
       showMessage(
         context,
-        _isEditing ? 'Perubahan listing berhasil disimpan.' : 'Listing berhasil ditayangkan.',
+        _isEditing
+            ? 'Perubahan listing berhasil disimpan.'
+            : (storeCount > 1
+                ? 'Listing berhasil ditayangkan di $storeCount toko.'
+                : 'Listing berhasil ditayangkan.'),
       );
       Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -471,39 +492,118 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     );
   }
 
-  /// Pemilih cabang toko tujuan listing (`store_id`), sinkron dengan multi-toko backend DRF.
+  /// Pemilih Toko penjual: multi-toko inklusif saat Tambah, single-select dropdown saat Ubah.
   Widget _buildStoreSelector(BuildContext context, List<StoreDetail> stores) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Toko tujuan listing', style: t.titleSmall),
-        const SizedBox(height: AppSpace.xs),
-        DropdownButtonFormField<int>(
-          initialValue: stores.any((s) => s.id == _selectedStoreId) ? _selectedStoreId : null,
-          isExpanded: true,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: c.surface,
-            hintText: 'Pilih toko yang menjual makanan ini',
-          ),
-          items: [
-            for (final s in stores)
-              DropdownMenuItem<int>(
-                value: s.id,
-                enabled: s.isOpen && !s.isPermanentlyClosed || s.id == widget.editing?.storeId,
-                child: Text(
-                  s.isOpen && !s.isPermanentlyClosed ? s.name : '${s.name} (tutup)',
-                  overflow: TextOverflow.ellipsis,
+    // Mode Ubah: 1 listing terikat ke 1 toko penjual
+    if (_isEditing) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Toko penjual', style: t.titleSmall),
+          const SizedBox(height: AppSpace.xs),
+          DropdownButtonFormField<int>(
+            initialValue: stores.any((s) => s.id == _selectedStoreId) ? _selectedStoreId : null,
+            isExpanded: true,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: c.surface,
+              hintText: 'Pilih toko penjual',
+            ),
+            items: [
+              for (final s in stores)
+                DropdownMenuItem<int>(
+                  value: s.id,
+                  enabled: s.isOpen && !s.isPermanentlyClosed || s.id == widget.editing?.storeId,
+                  child: Text(
+                    s.isOpen && !s.isPermanentlyClosed ? s.name : '${s.name} (tutup)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ],
-          onChanged: (val) => setState(() => _selectedStoreId = val),
-          validator: (val) => val == null ? 'Pilih toko yang menjual makanan ini.' : null,
-        ),
-      ],
+            ],
+            onChanged: (val) => setState(() => _selectedStoreId = val),
+            validator: (val) => val == null ? 'Pilih toko penjual.' : null,
+          ),
+        ],
+      );
+    }
+
+    // Mode Tambah: inklusif, mitra bisa memilih 1 atau beberapa cabang toko sekaligus
+    final openStores = stores.where((s) => s.isOpen && !s.isPermanentlyClosed).toList();
+    final allSelected =
+        openStores.isNotEmpty && openStores.every((s) => _selectedStoreIds.contains(s.id));
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.md),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: c.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Toko penjual', style: t.titleSmall)),
+              if (openStores.length > 1)
+                TextButton(
+                  onPressed: () => setState(() {
+                    if (allSelected) {
+                      _selectedStoreIds
+                        ..clear()
+                        ..add(openStores.first.id);
+                    } else {
+                      _selectedStoreIds
+                        ..clear()
+                        ..addAll(openStores.map((s) => s.id));
+                    }
+                  }),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    allSelected ? 'Pilih satu saja' : 'Pilih semua (${openStores.length})',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            openStores.length > 1
+                ? 'Bisa pilih lebih dari satu toko untuk menayangkan makanan yang sama sekaligus.'
+                : 'Pilih toko yang menjual makanan ini.',
+            style: t.bodySmall?.copyWith(color: c.textMuted),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.sm,
+            children: [
+              for (final s in stores)
+                AppChip(
+                  s.isOpen && !s.isPermanentlyClosed ? s.name : '${s.name} (tutup)',
+                  icon: Icons.storefront_outlined,
+                  selected: _selectedStoreIds.contains(s.id),
+                  onSelected: s.isOpen && !s.isPermanentlyClosed
+                      ? (checked) => setState(() {
+                            if (checked) {
+                              _selectedStoreIds.add(s.id);
+                            } else {
+                              _selectedStoreIds.remove(s.id);
+                            }
+                          })
+                      : (_) {},
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
