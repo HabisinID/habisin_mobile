@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
+import '../../modules/catalog/models/store_detail.dart';
 
 /// Error dari backend. [status] null = tidak ada jawaban (koneksi putus/timeout).
 class ApiException implements Exception {
@@ -136,57 +137,38 @@ class ApiService {
   // Modul 5 & 4: Katalog Publik & Peta Sebaran Makanan
   // ===========================================================================
 
-  /// Mengambil seluruh listing makanan aktif publik
+  /// Mengambil seluruh listing makanan aktif publik via `request()` agar ikut MockClient & timeout.
   Future<List<Listing>> fetchListings() async {
-    final uri = Uri.parse('$baseUrl/listings');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
-      if (body is List) {
-        return body
-            .map((item) => Listing.fromJson(item as Map<String, dynamic>))
-            .where((l) => !l.takenDown)
-            .toList();
-      }
-      return [];
-    } else {
-      throw _parseError(response, 'Gagal memuat katalog makanan surplus.');
+    final body = await request('GET', 'listings');
+    if (body is List) {
+      return body
+          .whereType<Map<String, dynamic>>()
+          .map(Listing.fromJson)
+          .where((l) => !l.takenDown) // Sembunyikan listing yang diturunkan admin
+          .toList();
     }
+    return [];
   }
 
-  /// Mengambil detail toko publik berdasarkan store ID
-  Future<StoreSummary> fetchStoreDetail(int storeId) async {
-    final uri = Uri.parse('$baseUrl/stores/$storeId');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
-      return StoreSummary.fromJson(body as Map<String, dynamic>);
-    } else {
-      throw _parseError(response, 'Gagal memuat profil toko.');
-    }
+  /// Mengambil detail lengkap toko publik berdasarkan store ID (`GET /api/stores/<id>`).
+  Future<StoreDetail> fetchStoreDetail(int storeId) async {
+    final body = await request('GET', 'stores/$storeId');
+    return StoreDetail.fromJson(body as Map<String, dynamic>);
   }
 
-  /// Mengambil listing makanan khusus milik toko tertentu
+  /// Mengambil listing makanan aktif milik toko tertentu (`GET /api/stores/<id>/listings`).
   Future<List<Listing>> fetchStoreListings(int storeId) async {
-    final uri = Uri.parse('$baseUrl/stores/$storeId/listings');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
-      if (body is List) {
-        return body
-            .map((item) => Listing.fromJson(item as Map<String, dynamic>))
-            .toList();
-      }
-      return [];
-    } else {
-      throw _parseError(response, 'Gagal memuat makanan toko.');
+    final body = await request('GET', 'stores/$storeId/listings');
+    if (body is List) {
+      return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
     }
+    return [];
+  }
+
+  /// Mengambil ringkasan rating dan daftar ulasan toko (`GET /api/stores/<id>/reviews`).
+  Future<StoreReviewOverview> fetchStoreReviews(int storeId) async {
+    final body = await request('GET', 'stores/$storeId/reviews');
+    return StoreReviewOverview.fromJson(body as Map<String, dynamic>);
   }
 
   // ===========================================================================
