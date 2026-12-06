@@ -131,6 +131,32 @@ class _PartnerListingsPageState extends State<PartnerListingsPage> {
                       ),
                     ],
                   ),
+                  // Chip filter cabang toko bila mitra memiliki lebih dari 1 toko
+                  if (store.stores.length > 1) ...[
+                    const SizedBox(height: AppSpace.sm),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          AppChip(
+                            'Semua toko',
+                            icon: Icons.storefront_outlined,
+                            selected: store.selectedStoreId == null,
+                            onSelected: (_) => store.setStoreFilter(null),
+                          ),
+                          const SizedBox(width: AppSpace.sm),
+                          for (final s in store.stores) ...[
+                            AppChip(
+                              s.name,
+                              selected: store.selectedStoreId == s.id,
+                              onSelected: (_) => store.setStoreFilter(s.id),
+                            ),
+                            const SizedBox(width: AppSpace.sm),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: AppSpace.md),
 
                   // Chip status bergulir horizontal (design.pen QPWV9)
@@ -271,7 +297,9 @@ class _PartnerListingsPageState extends State<PartnerListingsPage> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${item.category} · s.d. ${item.deadlineFormatted}',
+                      store.stores.length > 1
+                          ? '${item.store} · ${item.category} · s.d. ${item.deadlineFormatted}'
+                          : '${item.category} · s.d. ${item.deadlineFormatted}',
                       style: t.bodySmall?.copyWith(color: c.textMuted),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

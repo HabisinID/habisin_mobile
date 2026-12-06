@@ -189,6 +189,21 @@ class ApiService {
   // Modul 3: Manajemen Produk Makanan Surplus (Mitra)
   // ===========================================================================
 
+  /// Mengambil daftar cabang toko milik mitra (`GET /api/partner/stores`).
+  Future<List<StoreDetail>> fetchPartnerStores() async {
+    try {
+      final body = await request('GET', 'partner/stores');
+      final raw = body is Map ? body['stores'] : body;
+      if (raw is List) {
+        return raw.whereType<Map<String, dynamic>>().map(StoreDetail.fromJson).toList();
+      }
+      return [];
+    } on ApiException catch (e) {
+      if (e.needsLogin) return [];
+      rethrow;
+    }
+  }
+
   /// Mengambil inventaris listing toko milik mitra (`GET /api/partner/listings`).
   Future<List<Listing>> fetchPartnerListings() async {
     try {

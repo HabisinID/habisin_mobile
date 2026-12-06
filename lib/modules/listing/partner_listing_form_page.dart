@@ -5,6 +5,7 @@ import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../catalog/models/listing.dart';
+import '../catalog/models/store_detail.dart';
 import 'partner_listing_store.dart';
 
 /// Halaman Penuh Tambah & Ubah Listing Mitra (Modul 3, design.pen ob72c & 17b).
@@ -37,7 +38,9 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
   late final TextEditingController _packagingCtrl;
   late final TextEditingController _storageCtrl;
   late final TextEditingController _allergensCtrl;
+  late final TextEditingController _buyerNotesCtrl;
 
+  int? _selectedStoreId;
   String _category = 'Makanan berat';
   bool _isDonation = false;
   int _stock = 5;
@@ -80,8 +83,11 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     _packagingCtrl = TextEditingController(text: item?.packaging ?? '');
     _storageCtrl = TextEditingController(text: item?.storageNotes ?? '');
     _allergensCtrl = TextEditingController(text: item?.allergens ?? '');
+    _buyerNotesCtrl = TextEditingController(text: item?.buyerNotes ?? '');
 
+    final partnerStores = context.read<PartnerListingStore>().stores;
     if (item != null) {
+      _selectedStoreId = item.storeId > 0 ? item.storeId : null;
       _category = _categories.contains(item.category) ? item.category : 'Lainnya';
       _isDonation = item.isDonation;
       _stock = item.stock;
@@ -89,6 +95,10 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
         final local = item.pickupEnd!.toLocal();
         _pickupEndTime = TimeOfDay(hour: local.hour, minute: local.minute);
       }
+    } else if (partnerStores.isNotEmpty) {
+      // Otomatis pilih toko aktif pertama milik mitra
+      final openStore = partnerStores.where((s) => s.isOpen && !s.isPermanentlyClosed).firstOrNull;
+      _selectedStoreId = (openStore ?? partnerStores.first).id;
     }
   }
 
@@ -102,6 +112,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     _packagingCtrl.dispose();
     _storageCtrl.dispose();
     _allergensCtrl.dispose();
+    _buyerNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -121,6 +132,8 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       _packagingCtrl.text = src.packaging;
       _storageCtrl.text = src.storageNotes;
       _allergensCtrl.text = src.allergens;
+      _buyerNotesCtrl.text = src.buyerNotes;
+      if (src.storeId > 0) _selectedStoreId = src.storeId;
     });
     showMessage(context, 'Data disalin dari "${src.name}". Silakan sesuaikan stok & jam ambil.');
   }
@@ -160,6 +173,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     final sellPrice = _isDonation ? 0 : (int.tryParse(_priceCtrl.text.trim()) ?? 0);
 
     final payload = <String, dynamic>{
+      if (_selectedStoreId != null) 'store_id': _selectedStoreId,
       'name': _nameCtrl.text.trim(),
       'category': _category,
       'description': _descCtrl.text.trim(),
@@ -174,6 +188,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       'packaging': _packagingCtrl.text.trim(),
       'storage_notes': _storageCtrl.text.trim(),
       'allergens': _allergensCtrl.text.trim(),
+      'buyer_notes': _buyerNotesCtrl.text.trim(),
     };
 
     setState(() => _submitting = true);
@@ -240,6 +255,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final stores = context.watch<PartnerListingStore>().stores;
 
     final mainFields = <Widget>[
       if (_serverError != null) ...[
@@ -253,6 +269,11 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
           expand: true,
           onPressed: _copyFromPrevious,
         ),
+        const SizedBox(height: AppSpace.lg),
+      ],
+      // Pemilih cabang toko (wajib sesuai PartnerListingSerializer bila mitra punya toko)
+      if (stores.isNotEmpty) ...[
+        _buildStoreSelector(context, stores),
         const SizedBox(height: AppSpace.lg),
       ],
       _buildPhotoSection(context),
@@ -301,6 +322,13 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
         controller: _allergensCtrl,
         hint: 'Mis. Gandum, susu, kacang',
       ),
+      const SizedBox(height: AppSpace.md),
+      AppInput(
+        label: 'Catatan untuk pembeli (opsional)',
+        controller: _buyerNotesCtrl,
+        hint: 'Mis. Bawa kantong sendiri, ambil di kasir depan',
+        maxLength: 140,
+      ),
       if (_isEditing) ...[
         const SizedBox(height: AppSpace.xl),
         AppButton.destructive(
@@ -323,9 +351,47 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
         child: ResponsiveColumns(
           left: mainFields,
           right: scheduleAndDetails,
+          // Beri jarak AppSpace.lg antara kolom kiri dan kanan saat ditumpuk 1 kolom di HP
+          narrow: [...mainFields, const SizedBox(height: AppSpace.lg), ...scheduleAndDetails],
           rightWidth: 380,
         ),
       ),
+    );
+  }
+
+  /// Pemilih cabang toko tujuan listing (`store_id`), sinkron dengan fitur multi-toko backend DRF.
+  Widget _buildStoreSelector(BuildContext context, List<StoreDetail> stores) {
+    final c = AppColors.of(context);
+    final t = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Toko tujuan listing', style: t.titleSmall),
+        const SizedBox(height: AppSpace.xs),
+        DropdownButtonFormField<int>(
+          initialValue: stores.any((s) => s.id == _selectedStoreId) ? _selectedStoreId : null,
+          isExpanded: true,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: c.surface,
+            hintText: 'Pilih toko yang menjual makanan ini',
+          ),
+          items: [
+            for (final s in stores)
+              DropdownMenuItem<int>(
+                value: s.id,
+                enabled: s.isOpen && !s.isPermanentlyClosed || s.id == widget.editing?.storeId,
+                child: Text(
+                  s.isOpen && !s.isPermanentlyClosed ? s.name : '${s.name} (tutup)',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (val) => setState(() => _selectedStoreId = val),
+          validator: (val) => val == null ? 'Pilih toko yang menjual makanan ini.' : null,
+        ),
+      ],
     );
   }
 

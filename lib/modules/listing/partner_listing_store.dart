@@ -5,28 +5,60 @@ library;
 import '../../core/services/api_service.dart';
 import '../../core/state.dart';
 import '../catalog/models/listing.dart';
+import '../catalog/models/store_detail.dart';
 
 /// Filter status inventaris mitra sesuai design.pen Baris 17 (QPWV9).
 enum PartnerListingFilter { all, live, soldOut, inactive }
 
-/// Provider utama Modul 3: satu sumber data untuk daftar inventaris dan form tambah/ubah.
+/// Provider utama Modul 3: satu sumber data untuk daftar inventaris, multi-toko, dan form tambah/ubah.
 class PartnerListingStore extends LoadNotifier<List<Listing>> {
   PartnerListingFilter filter = PartnerListingFilter.all;
 
-  /// Ambil daftar inventaris milik mitra dari backend DRF (`GET /api/partner/listings`).
+  /// Daftar toko milik mitra (`GET /api/partner/stores`) untuk pilihan multi-toko.
+  List<StoreDetail> stores = const [];
+
+  /// Filter cabang toko aktif (null = tampilkan semua toko).
+  int? selectedStoreId;
+
+  /// Ambil daftar toko dan inventaris milik mitra dari backend DRF.
   @override
-  Future<List<Listing>> fetch() => ApiService.instance.fetchPartnerListings();
+  Future<List<Listing>> fetch() async {
+    final results = await Future.wait<Object>([
+      ApiService.instance.fetchPartnerListings(),
+      ApiService.instance.fetchPartnerStores().catchError((_) => const <StoreDetail>[]),
+    ]);
+    stores = results[1] as List<StoreDetail>;
+    // Reset filter toko jika toko terpilih sudah tidak ada
+    if (selectedStoreId != null && !stores.any((s) => s.id == selectedStoreId)) {
+      selectedStoreId = null;
+    }
+    return results[0] as List<Listing>;
+  }
 
   List<Listing> get allItems => data ?? const <Listing>[];
 
-  /// Hitung jumlah listing per status untuk label chip filter.
-  int countBy(PartnerListingFilter target) => allItems.where((e) => _matches(e, target)).length;
+  /// Daftar listing yang sudah disaring berdasarkan cabang toko (bila dipilih).
+  List<Listing> get _storeScopedItems => selectedStoreId == null
+      ? allItems
+      : allItems.where((e) => e.storeId == selectedStoreId).toList();
 
-  /// Daftar listing yang sudah disaring sesuai chip status aktif.
-  List<Listing> get filteredItems => allItems.where((e) => _matches(e, filter)).toList();
+  /// Hitung jumlah listing per status untuk label chip filter.
+  int countBy(PartnerListingFilter target) =>
+      _storeScopedItems.where((e) => _matches(e, target)).length;
+
+  /// Daftar listing yang sudah disaring sesuai cabang toko dan chip status aktif.
+  List<Listing> get filteredItems =>
+      _storeScopedItems.where((e) => _matches(e, filter)).toList();
 
   /// Listing terbaru untuk fitur "Salin dari listing kemarin" di form tambah (design.pen ob72c).
-  Listing? get latestItem => allItems.isNotEmpty ? allItems.first : null;
+  Listing? get latestItem => _storeScopedItems.isNotEmpty ? _storeScopedItems.first : null;
+
+  /// Ubah filter cabang toko (null = semua toko).
+  void setStoreFilter(int? storeId) {
+    if (selectedStoreId == storeId) return;
+    selectedStoreId = storeId;
+    notifyListeners();
+  }
 
   bool _matches(Listing item, PartnerListingFilter target) => switch (target) {
         PartnerListingFilter.all => true,
