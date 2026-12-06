@@ -19,14 +19,17 @@ class _ExplorePageState extends State<ExplorePage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.map_outlined), label: Text('Peta')),
-              ButtonSegment(value: false, icon: Icon(Icons.list), label: Text('Daftar')),
-            ],
-            selected: {_showMap},
-            onSelectionChanged: (s) => setState(() => _showMap = s.first),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, icon: Icon(Icons.map_outlined), label: Text('Peta')),
+                ButtonSegment(value: false, icon: Icon(Icons.list), label: Text('Daftar')),
+              ],
+              selected: {_showMap},
+              onSelectionChanged: (s) => setState(() => _showMap = s.first),
+            ),
           ),
         ),
         Expanded(child: _showMap ? const MapPage() : const CatalogPage()),
