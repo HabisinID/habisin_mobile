@@ -249,16 +249,15 @@ class _ExplorePageState extends State<ExplorePage> {
     );
   }
 
-  /// Top overlay sesuai design.pen A81HUB (1a & 1b):
-  /// Baris 1: Search 48px + Toggle Peta/Daftar 48px. Baris 2: Chip Filter & Kategori 36px.
-  Widget _buildTopOverlay(BuildContext context, CatalogStore store) {
+  /// Top overlay sesuai design.pen A81HUB (1a/1b) untuk HP & docked header (XjvjM) untuk layar lebar.
+  Widget _buildTopOverlay(BuildContext context, CatalogStore store, {required bool docked}) {
     final c = AppColors.of(context);
     final filterCount = store.activeFilterCount;
 
-    return SafeArea(
+    final content = SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 6),
+        padding: EdgeInsets.only(top: docked ? 10 : 8, bottom: docked ? 10 : 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -271,10 +270,10 @@ class _ExplorePageState extends State<ExplorePage> {
                     child: Container(
                       height: 48,
                       decoration: BoxDecoration(
-                        color: c.surface,
+                        color: docked ? c.bg : c.surface,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: c.divider),
-                        boxShadow: AppShadow.e1,
+                        boxShadow: docked ? null : AppShadow.e1,
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
@@ -315,10 +314,10 @@ class _ExplorePageState extends State<ExplorePage> {
                     height: 48,
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: c.surface,
+                      color: docked ? c.bg : c.surface,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: c.divider),
-                      boxShadow: AppShadow.e1,
+                      boxShadow: docked ? null : AppShadow.e1,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -351,26 +350,26 @@ class _ExplorePageState extends State<ExplorePage> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
-                  // Chip Filter (membuka bottom sheet 1c)
                   _FloatingChip(
                     label: filterCount > 0 ? 'Filter ($filterCount)' : 'Filter',
                     icon: Icons.tune,
                     highlighted: filterCount > 0,
+                    elevated: !docked,
                     onTap: () => _showFilterSheet(context),
                   ),
                   const SizedBox(width: 8),
-                  // Chip Donasi gratis
                   _FloatingChip(
                     label: 'Donasi gratis',
                     selected: store.freeOnly,
+                    elevated: !docked,
                     onTap: () => store.setFreeOnly(!store.freeOnly),
                   ),
                   const SizedBox(width: 8),
-                  // Chip Kategori
                   for (final cat in _chipCategories) ...[
                     _FloatingChip(
                       label: cat,
                       selected: store.selectedCategory == cat,
+                      elevated: !docked,
                       onTap: () => store.setCategory(cat),
                     ),
                     const SizedBox(width: 8),
@@ -382,33 +381,52 @@ class _ExplorePageState extends State<ExplorePage> {
         ),
       ),
     );
+
+    if (!docked) return content;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(bottom: BorderSide(color: c.divider)),
+      ),
+      child: content,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final store = context.watch<CatalogStore>();
 
-    // Di mode Peta (1a): Top overlay melayang di atas peta OSM full-bleed.
-    // Di mode Daftar (1b): Top overlay diam di atas daftar bergulir.
-    if (_showMap) {
-      return Stack(
-        children: [
-          MapPage(onOpenFilter: () => _showFilterSheet(context)),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: _buildTopOverlay(context, store),
-          ),
-        ],
-      );
-    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= wideBreakpoint;
 
-    return Column(
-      children: [
-        _buildTopOverlay(context, store),
-        const Expanded(child: CatalogPage()),
-      ],
+        // Di HP mode Peta (< 720px): Top overlay melayang di atas peta full-bleed (design.pen 1a).
+        if (_showMap && !isWide) {
+          return Stack(
+            children: [
+              MapPage(onOpenFilter: () => _showFilterSheet(context)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _buildTopOverlay(context, store, docked: false),
+              ),
+            ],
+          );
+        }
+
+        // Di layar lebar (>= 720px) atau mode Daftar (1b): header terpasang solid di atas konten (XjvjM).
+        return Column(
+          children: [
+            _buildTopOverlay(context, store, docked: true),
+            Expanded(
+              child: _showMap
+                  ? MapPage(onOpenFilter: () => _showFilterSheet(context))
+                  : const CatalogPage(),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -468,12 +486,14 @@ class _FloatingChip extends StatelessWidget {
     this.icon,
     this.selected = false,
     this.highlighted = false,
+    this.elevated = true,
   });
 
   final String label;
   final IconData? icon;
   final bool selected;
   final bool highlighted;
+  final bool elevated;
   final VoidCallback onTap;
 
   @override
@@ -503,7 +523,7 @@ class _FloatingChip extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             border: Border.all(color: selected ? c.primary : c.divider),
-            boxShadow: AppShadow.e1,
+            boxShadow: elevated ? AppShadow.e1 : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

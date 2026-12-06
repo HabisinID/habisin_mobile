@@ -259,21 +259,20 @@ class _MapPageState extends State<MapPage> {
       backgroundColor: c.bg,
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // Mode layar lebar (>= 720px): 2 kolom (daftar di kiri, peta OSM di kanan) sesuai Desktop 1440
+          // Mode layar lebar (>= 720px): 2 kolom (daftar di kiri, peta OSM di kanan) di bawah header solid
           if (constraints.maxWidth >= wideBreakpoint) {
+            // Lebar kolom kiri responsif: 360px di tablet sedang, maksimal 420px di desktop lebar
+            final panelWidth = (constraints.maxWidth * 0.42).clamp(320.0, 420.0);
             return Row(
               children: [
                 SizedBox(
-                  width: 400,
+                  width: panelWidth,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: c.surface,
                       border: Border(right: BorderSide(color: c.divider)),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 108),
-                      child: _buildListingPanel(context, store, listings, pinCount: pins.length),
-                    ),
+                    child: _buildListingPanel(context, store, listings, pinCount: pins.length),
                   ),
                 ),
                 Expanded(child: _buildMapStack(context, store, pins, showSheet: false)),
@@ -296,8 +295,8 @@ class _MapPageState extends State<MapPage> {
   }) {
     final c = AppColors.of(context);
     final listings = store.filteredListings;
-    // Jarak atas aman di bawah Top overlay (SafeArea + baris cari 48 + gap 8 + chip 36 + ruang 16)
-    final controlsTop = MediaQuery.paddingOf(context).top + 112;
+    // Di HP (showSheet == true), beri ruang di bawah Top overlay melayang; di layar lebar, header sudah solid di atas
+    final controlsTop = showSheet ? MediaQuery.paddingOf(context).top + 112 : 16.0;
 
     return Stack(
       children: [
