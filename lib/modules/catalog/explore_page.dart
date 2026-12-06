@@ -298,6 +298,7 @@ class _ExplorePageState extends State<ExplorePage> {
                               decoration: InputDecoration(
                                 hintText: 'Cari makanan',
                                 hintStyle: TextStyle(color: c.textMuted, fontSize: 14),
+                                filled: false, // Hindari kotak fillColor bawaan AppTheme di dalam kapsul cari
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
