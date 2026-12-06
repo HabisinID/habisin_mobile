@@ -242,10 +242,11 @@ class _MapPageState extends State<MapPage> {
 
   /// Label urutan aktif untuk sudut kanan header sheet.
   String _sortLabel(String sortBy) => switch (sortBy) {
+        'nearest' => 'Urut: terdekat',
         'urgent' => 'Urut: batas ambil',
         'price_asc' => 'Urut: termurah',
         'discount_desc' => 'Urut: diskon',
-        _ => 'Urut: terdekat',
+        _ => 'Urutkan',
       };
 
   @override

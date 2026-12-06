@@ -39,10 +39,11 @@ class _CatalogPageState extends State<CatalogPage> {
 
   /// Label urutan aktif untuk tombol Urutkan di kepala daftar.
   String _sortLabel(String sortBy) => switch (sortBy) {
+        'nearest' => 'Terdekat',
         'urgent' => 'Batas ambil',
         'price_asc' => 'Termurah',
         'discount_desc' => 'Diskon tertinggi',
-        _ => 'Terdekat',
+        _ => 'Urutkan',
       };
 
   @override
