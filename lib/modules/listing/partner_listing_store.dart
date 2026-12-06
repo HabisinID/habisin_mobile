@@ -2,6 +2,8 @@
 /// Mengelola CRUD listing, filter status (Tayang/Habis/Nonaktif/Semua), ubah stok, dan sold-out.
 library;
 
+import 'dart:typed_data';
+
 import '../../core/services/api_service.dart';
 import '../../core/state.dart';
 import '../catalog/models/listing.dart';
@@ -74,16 +76,34 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
     notifyListeners();
   }
 
-  /// Buat listing baru (`POST /api/partner/listings`) lalu segarkan daftar.
-  Future<Listing> create(Map<String, dynamic> payload) async {
-    final created = await ApiService.instance.createPartnerListing(payload);
+  /// Buat listing baru (`POST /api/partner/listings`, JSON atau multipart foto) lalu segarkan daftar.
+  Future<Listing> create(
+    Map<String, dynamic> payload, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final created = await ApiService.instance.createPartnerListing(
+      payload,
+      imageBytes: imageBytes,
+      imageFileName: imageFileName,
+    );
     await load(); // Muat ulang agar urutan & status sinkron dengan server
     return created;
   }
 
-  /// Perbarui data listing (`PATCH /api/partner/listings/<id>`) lalu segarkan daftar.
-  Future<Listing> update(int id, Map<String, dynamic> payload) async {
-    final updated = await ApiService.instance.updatePartnerListing(id, payload);
+  /// Perbarui data listing (`PATCH /api/partner/listings/<id>`, JSON atau multipart foto) lalu segarkan daftar.
+  Future<Listing> update(
+    int id,
+    Map<String, dynamic> payload, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final updated = await ApiService.instance.updatePartnerListing(
+      id,
+      payload,
+      imageBytes: imageBytes,
+      imageFileName: imageFileName,
+    );
     await load();
     return updated;
   }

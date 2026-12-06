@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
@@ -147,6 +147,52 @@ class ApiService {
     throw ApiException(message, status: response.statusCode, body: body);
   }
 
+  /// Request multipart/form-data untuk unggah file foto (mis. foto listing Modul 3).
+  Future<dynamic> requestMultipart(
+    String method,
+    String path,
+    Map<String, dynamic> fields, {
+    required Uint8List fileBytes,
+    required String fileName,
+    String fileField = 'image_file',
+  }) async {
+    final http.Response response;
+    try {
+      await ensureCsrfToken().timeout(const Duration(seconds: 15));
+      final req = http.MultipartRequest(method, Uri.parse('$baseUrl/$path'))
+        ..headers.addAll(_buildHeaders(isJson: false));
+      // Konversi semua field non-null menjadi string form-data
+      for (final entry in fields.entries) {
+        if (entry.value != null) req.fields[entry.key] = '${entry.value}';
+      }
+      req.files.add(http.MultipartFile.fromBytes(fileField, fileBytes, filename: fileName));
+      response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 25));
+    } on Exception {
+      throw ApiException(
+        kIsWeb
+            ? 'Gagal mengakses API dari browser (diblokir CORS PWS). Jalankan di Android, iOS, atau macOS.'
+            : 'Koneksi terputus saat mengunggah foto. Periksa internet, lalu coba lagi.',
+      );
+    }
+    _updateCookies(response);
+
+    Object? body;
+    try {
+      if (response.bodyBytes.isNotEmpty) body = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      // Halaman error HTML ditangani di bawah
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return body;
+
+    final message = switch (body) {
+      {'detail': final Object detail} => '$detail',
+      {'message': final Object message} => '$message',
+      Map() when body.isNotEmpty => body.values.map((v) => v is List ? v.join(', ') : '$v').join('\n'),
+      _ => 'Gagal mengunggah data (status ${response.statusCode}).',
+    };
+    throw ApiException(message, status: response.statusCode, body: body);
+  }
+
   // ===========================================================================
   // Modul 5 & 4: Katalog Publik & Peta Sebaran Makanan
   // ===========================================================================
@@ -219,15 +265,40 @@ class ApiService {
     }
   }
 
-  /// Membuat listing makanan surplus baru (`POST /api/partner/listings`).
-  Future<Listing> createPartnerListing(Map<String, dynamic> data) async {
-    final body = await request('POST', 'partner/listings', data);
+  /// Membuat listing makanan surplus baru (`POST /api/partner/listings`, JSON atau multipart foto).
+  Future<Listing> createPartnerListing(
+    Map<String, dynamic> data, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final body = imageBytes != null
+        ? await requestMultipart(
+            'POST',
+            'partner/listings',
+            data,
+            fileBytes: imageBytes,
+            fileName: imageFileName ?? 'listing.jpg',
+          )
+        : await request('POST', 'partner/listings', data);
     return Listing.fromJson(body as Map<String, dynamic>);
   }
 
-  /// Memperbarui listing makanan (`PATCH /api/partner/listings/<id>`).
-  Future<Listing> updatePartnerListing(int id, Map<String, dynamic> data) async {
-    final body = await request('PATCH', 'partner/listings/$id', data);
+  /// Memperbarui listing makanan (`PATCH /api/partner/listings/<id>`, JSON atau multipart foto).
+  Future<Listing> updatePartnerListing(
+    int id,
+    Map<String, dynamic> data, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final body = imageBytes != null
+        ? await requestMultipart(
+            'PATCH',
+            'partner/listings/$id',
+            data,
+            fileBytes: imageBytes,
+            fileName: imageFileName ?? 'listing.jpg',
+          )
+        : await request('PATCH', 'partner/listings/$id', data);
     return Listing.fromJson(body as Map<String, dynamic>);
   }
 
