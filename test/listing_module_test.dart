@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/modules/catalog/models/listing.dart';
+import 'package:habisin_mobile/modules/catalog/models/store_detail.dart';
 import 'package:habisin_mobile/modules/listing/partner_listing_form_page.dart';
 import 'package:habisin_mobile/modules/listing/partner_listing_store.dart';
 import 'package:habisin_mobile/modules/listing/partner_listings_page.dart';
@@ -77,6 +78,31 @@ void main() {
       if (path.endsWith('/api/partner/listings') && req.method == 'GET') {
         return http.Response(jsonEncode(_partnerListingsJson), 200);
       }
+      if (path.endsWith('/api/partner/stores') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'stores': [
+              {
+                'id': 10,
+                'name': 'Toko Roti Margonda',
+                'address': 'Jl. Margonda Raya No. 358',
+                'latitude': -6.3698,
+                'longitude': 106.82025,
+                'is_open': true,
+              },
+              {
+                'id': 20,
+                'name': 'Cabang Kukusan',
+                'address': 'Jl. Kukusan Raya No. 7',
+                'latitude': -6.365,
+                'longitude': 106.818,
+                'is_open': true,
+              },
+            ],
+          }),
+          200,
+        );
+      }
       if (path.endsWith('/api/auth/csrf')) {
         return http.Response('{"csrfToken":"test-token"}', 200);
       }
@@ -101,6 +127,37 @@ void main() {
 
     store.setFilter(PartnerListingFilter.inactive);
     expect(store.filteredItems.map((e) => e.id).toList(), [3]);
+
+    // Filter multi-toko berdasarkan store_id
+    store.stores = [
+      const StoreDetail(
+        id: 10,
+        name: 'Toko Roti Margonda',
+        description: '',
+        address: 'Jl. Margonda',
+        openingTime: '06:00',
+        closingTime: '21:00',
+        latitude: -6.3698,
+        longitude: 106.82025,
+        isOpen: true,
+      ),
+      const StoreDetail(
+        id: 20,
+        name: 'Cabang Kukusan',
+        description: '',
+        address: 'Jl. Kukusan',
+        openingTime: '06:00',
+        closingTime: '21:00',
+        latitude: -6.365,
+        longitude: 106.818,
+        isOpen: true,
+      ),
+    ];
+    store.setFilter(PartnerListingFilter.all);
+    store.setStoreFilter(20);
+    expect(store.filteredItems, isEmpty);
+    store.setStoreFilter(10);
+    expect(store.filteredItems.length, 3);
   });
 
   for (final (label, size, theme) in [
