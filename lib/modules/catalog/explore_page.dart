@@ -7,6 +7,8 @@ import '../../core/widgets/components.dart';
 import '../map/map_page.dart';
 import 'catalog_page.dart';
 import 'catalog_store.dart';
+import 'listing_detail_page.dart';
+import 'models/listing.dart';
 
 /// Tab Jelajahi (Modul 4 & 5, design.pen A81HUB 1a–1c):
 /// Satu Top overlay (baris cari 48px + toggle Peta/Daftar + chip filter 36px) berbagi state via CatalogStore.
@@ -47,6 +49,14 @@ class _ExplorePageState extends State<ExplorePage> {
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Buka halaman Detail Produk (2a–2f) dari Peta maupun Daftar.
+  void _openListingDetail(Listing item) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
+    );
   }
 
   /// Tunda pembaruan pencarian 300ms agar tidak memfilter di setiap ketukan huruf.
@@ -404,7 +414,10 @@ class _ExplorePageState extends State<ExplorePage> {
         if (_showMap && !isWide) {
           return Stack(
             children: [
-              MapPage(onOpenFilter: () => _showFilterSheet(context)),
+              MapPage(
+                onOpenListing: _openListingDetail,
+                onOpenFilter: () => _showFilterSheet(context),
+              ),
               Positioned(
                 top: 0,
                 left: 0,
@@ -421,8 +434,11 @@ class _ExplorePageState extends State<ExplorePage> {
             _buildTopOverlay(context, store, docked: true),
             Expanded(
               child: _showMap
-                  ? MapPage(onOpenFilter: () => _showFilterSheet(context))
-                  : const CatalogPage(),
+                  ? MapPage(
+                      onOpenListing: _openListingDetail,
+                      onOpenFilter: () => _showFilterSheet(context),
+                    )
+                  : CatalogPage(onResetSearch: _searchController.clear),
             ),
           ],
         );
