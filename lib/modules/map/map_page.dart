@@ -9,13 +9,16 @@ import '../catalog/models/listing.dart';
 import '../order/order_summary_page.dart';
 import 'store_detail_page.dart';
 
-/// Halaman Peta Sebaran Makanan Interaktif (Modul 4, design.pen nFSW5 1a, 1f–1j & Desktop 1440).
-/// Menggunakan CatalogStore (Provider) agar data & filter sinkron dengan Katalog (Modul 5).
+/// Halaman Peta Sebaran Makanan Interaktif (Modul 4, design.pen A81HUB 1a, 1f–1j & Desktop 1440).
+/// Menggunakan CatalogStore (Provider) agar data, pencarian, dan filter sinkron dengan Daftar (Modul 5).
 class MapPage extends StatefulWidget {
-  const MapPage({super.key, this.onOpenListing});
+  const MapPage({super.key, this.onOpenListing, this.onOpenFilter});
 
   /// Callback opsional saat pengguna memilih makanan (di Modul 5 diarahkan ke ListingDetailPage).
   final ValueChanged<Listing>? onOpenListing;
+
+  /// Callback opsional untuk membuka Bottom Sheet Filter (1c) dari header sheet.
+  final VoidCallback? onOpenFilter;
 
   @override
   State<MapPage> createState() => _MapPageState();
@@ -31,10 +34,9 @@ class _MapPageState extends State<MapPage> {
   @override
   void initState() {
     super.initState();
-    // Muat data listing sekali dari CatalogStore bila belum ada
     final store = context.read<CatalogStore>();
     if (store.data == null && !store.loading) {
-      store.load();
+      store.load(); // Muat listing sekali dari CatalogStore
     }
   }
 
@@ -89,7 +91,7 @@ class _MapPageState extends State<MapPage> {
       context,
       MaterialPageRoute(builder: (_) => OrderSummaryPage.create(item)),
     ).then((_) {
-      if (mounted) context.read<CatalogStore>().load(); // Muat ulang stok setelah kembali
+      if (mounted) context.read<CatalogStore>().load();
     });
   }
 
@@ -107,7 +109,7 @@ class _MapPageState extends State<MapPage> {
     );
   }
 
-  /// Tampilkan bottom sheet ringkasan toko saat marker Sticker diketuk (design.pen 1f).
+  /// Tampilkan popup marker saat stiker toko diketuk (design.pen 1f).
   void _showStorePopup(StoreMapPin pin, CatalogStore store) {
     final pinKey = '${pin.storeId}:${pin.storeName}';
     setState(() => _selectedStoreKey = pinKey);
@@ -126,7 +128,7 @@ class _MapPageState extends State<MapPage> {
         return Container(
           decoration: BoxDecoration(
             color: c.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             boxShadow: AppShadow.e2,
           ),
           padding: const EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.md, AppSpace.xl, AppSpace.xl),
@@ -139,7 +141,7 @@ class _MapPageState extends State<MapPage> {
                 children: [
                   Center(
                     child: Container(
-                      width: 36,
+                      width: 40,
                       height: 4,
                       margin: const EdgeInsets.only(bottom: AppSpace.md),
                       decoration: BoxDecoration(
@@ -222,7 +224,7 @@ class _MapPageState extends State<MapPage> {
         );
       },
     ).whenComplete(() {
-      if (mounted) setState(() => _selectedStoreKey = null); // Reset warna stiker terpilih
+      if (mounted) setState(() => _selectedStoreKey = null);
     });
   }
 
@@ -238,6 +240,14 @@ class _MapPageState extends State<MapPage> {
   /// Format label singkat pada stiker pin peta.
   String _stickerLabel(StoreMapPin pin) => pin.hasDonation ? 'Gratis' : rupiah(pin.lowestPrice);
 
+  /// Label urutan aktif untuk sudut kanan header sheet.
+  String _sortLabel(String sortBy) => switch (sortBy) {
+        'urgent' => 'Urut: batas ambil',
+        'price_asc' => 'Urut: termurah',
+        'discount_desc' => 'Urut: diskon',
+        _ => 'Urut: terdekat',
+      };
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -249,7 +259,7 @@ class _MapPageState extends State<MapPage> {
       backgroundColor: c.bg,
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // Mode layar lebar (>= 720px): 2 kolom (daftar di kiri, peta OSM di kanan) sesuai design.pen Desktop 1440
+          // Mode layar lebar (>= 720px): 2 kolom (daftar di kiri, peta OSM di kanan) sesuai Desktop 1440
           if (constraints.maxWidth >= wideBreakpoint) {
             return Row(
               children: [
@@ -260,21 +270,24 @@ class _MapPageState extends State<MapPage> {
                       color: c.surface,
                       border: Border(right: BorderSide(color: c.divider)),
                     ),
-                    child: _buildListingPanel(context, store, listings, pinCount: pins.length),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 108),
+                      child: _buildListingPanel(context, store, listings, pinCount: pins.length),
+                    ),
                   ),
                 ),
                 Expanded(child: _buildMapStack(context, store, pins, showSheet: false)),
               ],
             );
           }
-          // Mode ponsel (< 720px): peta penuh + bottom sheet ringkas yang bisa ditarik ke atas (design.pen 1a)
+          // Mode ponsel (< 720px): peta full-bleed + kontrol kanan + sheet ringkas 304px (design.pen 1a)
           return _buildMapStack(context, store, pins, showSheet: true);
         },
       ),
     );
   }
 
-  /// Tumpukan peta OSM bersih dengan kontrol kanan-atas (anti bentrok sheet) dan sheet ringkas.
+  /// Lapisan peta OSM 1:1 design.pen A81HUB (1a): peta penuh, user accuracy dot, Zoom+GPS kanan, sheet ringkas.
   Widget _buildMapStack(
     BuildContext context,
     CatalogStore store,
@@ -283,10 +296,12 @@ class _MapPageState extends State<MapPage> {
   }) {
     final c = AppColors.of(context);
     final listings = store.filteredListings;
+    // Jarak atas aman di bawah Top overlay (SafeArea + baris cari 48 + gap 8 + chip 36 + ruang 16)
+    final controlsTop = MediaQuery.paddingOf(context).top + 112;
 
     return Stack(
       children: [
-        // 1. Peta Interaktif OpenStreetMap (OSM) penuh tanpa terhalang header ganda
+        // 1. Peta Interaktif OpenStreetMap (OSM) memenuhi seluruh layar di belakang semua lapisan
         FlutterMap(
           mapController: _mapController,
           options: MapOptions(
@@ -302,20 +317,35 @@ class _MapPageState extends State<MapPage> {
             ),
             MarkerLayer(
               markers: [
-                if (store.usingGps)
-                  Marker(
-                    point: store.userLocation,
-                    width: 22,
-                    height: 22,
+                // Titik lokasi pengguna + lingkaran akurasi biru 80x80 (persis design.pen 1a)
+                Marker(
+                  point: store.userLocation,
+                  width: 64,
+                  height: 64,
+                  child: Center(
                     child: Container(
-                      decoration: BoxDecoration(
-                        color: c.primary,
+                      width: 64,
+                      height: 64,
+                      decoration: const BoxDecoration(
+                        color: Color(0x333388FF),
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 3),
-                        boxShadow: AppShadow.e1,
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 16,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF3388FF),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2.5),
+                            boxShadow: AppShadow.e1,
+                          ),
+                        ),
                       ),
                     ),
                   ),
+                ),
+                // Pin stiker per toko (kuning harga, putih-hijau gratis, oranye urgent, hijau terpilih)
                 for (final pin in pins)
                   Marker(
                     point: pin.point,
@@ -335,28 +365,28 @@ class _MapPageState extends State<MapPage> {
           ],
         ),
 
-        // 2. Banner fallback lokasi (hanya muncul bila izin GPS ditolak, design.pen 1h)
+        // 2. Banner fallback izin lokasi ditolak (design.pen 1h) — hanya muncul jika izin ditolak
         if (store.locationDenied)
           Positioned(
-            top: AppSpace.md,
-            left: AppSpace.md,
-            right: 64,
+            top: controlsTop,
+            left: 16,
+            right: 76,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: c.surface,
-                borderRadius: BorderRadius.circular(AppRadius.md),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: c.divider),
                 boxShadow: AppShadow.e1,
               ),
               child: Row(
                 children: [
                   Icon(Icons.location_off_outlined, size: 16, color: c.textMuted),
-                  const SizedBox(width: AppSpace.xs),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Lokasi tidak tersedia. Memakai Beji, Depok.',
-                      style: TextStyle(fontSize: 12, color: c.textMuted),
+                      'Lokasi tidak tersedia. Pencarian tetap di Beji, Depok.',
+                      style: TextStyle(fontSize: 11, color: c.textMuted),
                     ),
                   ),
                   TextButton(
@@ -366,17 +396,17 @@ class _MapPageState extends State<MapPage> {
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    child: const Text('Coba lagi', style: TextStyle(fontSize: 12)),
+                    child: const Text('Coba lagi', style: TextStyle(fontSize: 11)),
                   ),
                 ],
               ),
             ),
           ),
 
-        // 3. Indikator loading melayang ramping di atas tengah peta
+        // 3. Indikator loading ramping di bawah Top overlay
         if (store.loading)
           Positioned(
-            top: AppSpace.md,
+            top: controlsTop,
             left: 0,
             right: 0,
             child: Center(
@@ -403,53 +433,35 @@ class _MapPageState extends State<MapPage> {
             ),
           ),
 
-        // 4. Kontrol peta kanan-atas (Zoom +/-, Refresh, Lokasiku) — tidak pernah tertabrak bottom sheet
+        // 4. Kontrol kanan: Leaflet Zoom (+/-) + jarak 12 + tombol Lokasiku 48x48 (persis design.pen 1a)
         Positioned(
-          top: AppSpace.md,
-          right: AppSpace.md,
+          top: controlsTop,
+          right: 16,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Grup tombol Zoom (+/-) bergaya Leaflet di design.pen 1a
               Container(
                 decoration: BoxDecoration(
                   color: AppColors.light.surface,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.light.divider),
                   boxShadow: AppShadow.e1,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _MapControlButton(
-                      icon: Icons.add,
-                      tooltip: 'Perbesar peta',
-                      onTap: () => _zoomBy(1),
-                    ),
+                    _MapControlButton(icon: Icons.add, tooltip: 'Perbesar', onTap: () => _zoomBy(1)),
                     Container(width: 28, height: 1, color: AppColors.light.divider),
-                    _MapControlButton(
-                      icon: Icons.remove,
-                      tooltip: 'Perkecil peta',
-                      onTap: () => _zoomBy(-1),
-                    ),
+                    _MapControlButton(icon: Icons.remove, tooltip: 'Perkecil', onTap: () => _zoomBy(-1)),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpace.sm),
-              // Tombol Muat Ulang
-              _MapControlButton(
-                icon: Icons.refresh,
-                tooltip: 'Muat ulang data toko',
-                standalone: true,
-                onTap: store.load,
-              ),
-              const SizedBox(height: AppSpace.sm),
-              // Tombol Lokasiku (GPS)
+              const SizedBox(height: 12),
               _MapControlButton(
                 icon: Icons.my_location,
                 tooltip: 'Lokasiku',
+                size: 48,
                 standalone: true,
-                primary: true,
                 loading: store.locationBusy,
                 onTap: store.locationBusy ? null : () => _handleMyLocation(store),
               ),
@@ -457,18 +469,18 @@ class _MapPageState extends State<MapPage> {
           ),
         ),
 
-        // 5. Bottom sheet ringkas di ponsel (design.pen 1a) dengan snap halus
+        // 5. Bottom sheet ringkas 304px (radius atas 12, pad horizontal 16, snap halus) sesuai design.pen 1a
         if (showSheet)
           DraggableScrollableSheet(
-            initialChildSize: 0.30,
-            minChildSize: 0.16,
-            maxChildSize: 0.80,
+            initialChildSize: 0.36,
+            minChildSize: 0.18,
+            maxChildSize: 0.82,
             snap: true,
-            snapSizes: const [0.16, 0.30, 0.78],
+            snapSizes: const [0.18, 0.36, 0.80],
             builder: (context, scrollController) => Container(
               decoration: BoxDecoration(
                 color: c.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
                 boxShadow: AppShadow.e2,
                 border: Border(top: BorderSide(color: c.divider)),
               ),
@@ -486,7 +498,7 @@ class _MapPageState extends State<MapPage> {
     );
   }
 
-  /// Panel daftar makanan (dipakai baik di kolom kiri Desktop maupun bottom sheet Mobile).
+  /// Panel daftar makanan (dipakai baik di kolom kiri Desktop maupun bottom sheet 1a Mobile).
   Widget _buildListingPanel(
     BuildContext context,
     CatalogStore store,
@@ -503,23 +515,29 @@ class _MapPageState extends State<MapPage> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.md),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Pegangan 20px dengan garis 40x4 sesuai design.pen 1a
                 if (showHandle)
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: AppSpace.sm),
-                      decoration: BoxDecoration(
-                        color: c.divider,
-                        borderRadius: BorderRadius.circular(2),
+                  SizedBox(
+                    height: 20,
+                    child: Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: c.divider,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
-                  ),
-                // Baris header ringkas: judul peta + badge jumlah toko + lokasi acuan
+                  )
+                else
+                  const SizedBox(height: 12),
+
+                // Sheet header: judul 16/700 + subtitle lokasi 12 muted | tombol urutkan di kanan
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -527,45 +545,60 @@ class _MapPageState extends State<MapPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  'Peta Sebaran Makanan',
-                                  style: t.titleSmall,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpace.sm),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: c.primaryTint,
-                                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                                ),
-                                child: Text(
-                                  '$pinCount Toko',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.primary,
-                                  ),
+                              Text('${listings.length} makanan', style: t.titleMedium),
+                              Text(
+                                '$pinCount Toko',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.primary,
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            '${listings.length} makanan tersedia · ${store.locationCaption}',
-                            style: t.bodySmall?.copyWith(color: c.textMuted),
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              Text(
+                                'Peta Sebaran Makanan',
+                                style: t.bodySmall?.copyWith(color: c.textMuted),
+                              ),
+                              Text(
+                                '· ${store.locationCaption}',
+                                style: t.bodySmall?.copyWith(color: c.textMuted),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: AppSpace.sm),
-                    Text(
-                      'Urut: terdekat',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.primary),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: widget.onOpenFilter,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _sortLabel(store.sortBy),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: c.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(Icons.expand_more, size: 16, color: c.primary),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -575,22 +608,18 @@ class _MapPageState extends State<MapPage> {
         ),
         const SliverToBoxAdapter(child: Divider(height: 1)),
 
-        // Jika gagal memuat & belum ada data, tampilkan satu pesan error rapi + tombol Coba Lagi (tanpa duplikasi)
+        // State error jaringan/CORS: tampilkan 1 pesan + tombol Coba lagi (tanpa teks duplikat)
         if (store.error != null && listings.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
-              padding: const EdgeInsets.all(AppSpace.lg),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   ErrorBand(store.error!.message),
-                  const SizedBox(height: AppSpace.md),
-                  AppButton.secondary(
-                    'Coba lagi',
-                    icon: Icons.refresh,
-                    onPressed: store.load,
-                  ),
+                  const SizedBox(height: 12),
+                  AppButton.secondary('Coba lagi', icon: Icons.refresh, onPressed: store.load),
                 ],
               ),
             ),
@@ -599,17 +628,26 @@ class _MapPageState extends State<MapPage> {
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
-              padding: const EdgeInsets.all(AppSpace.lg),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.storefront_outlined, size: 28, color: c.textMuted),
-                  const SizedBox(height: AppSpace.xs),
+                  Text('Belum ada yang cocok.', style: t.titleSmall),
+                  const SizedBox(height: 4),
                   Text(
-                    'Belum ada makanan surplus di area ini.',
+                    store.hasActiveFilters || store.query.isNotEmpty
+                        ? 'Coba kata kunci lain atau ubah filter pencarianmu.'
+                        : 'Belum ada makanan surplus yang tayang di area ini.',
                     style: t.bodySmall?.copyWith(color: c.textMuted),
                     textAlign: TextAlign.center,
                   ),
+                  if (store.hasActiveFilters || store.query.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    AppButton.secondary(
+                      'Lihat semua makanan',
+                      onPressed: () => store.resetFilters(clearQuery: true),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -623,7 +661,7 @@ class _MapPageState extends State<MapPage> {
               final dist = store.distanceLabel(item);
               final ratio = item.pickupEnd != null ? (item.timeLeft.inMinutes / 180).clamp(0.0, 1.0) : 1.0;
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: ListingRow(
                   title: item.name,
                   shop: dist.isNotEmpty ? '${item.store} · $dist' : item.store,
@@ -643,48 +681,46 @@ class _MapPageState extends State<MapPage> {
   }
 }
 
-/// Tombol kontrol peta ramping 40x40 (mengikuti palet terang peta OSM di design.pen 1a).
+/// Tombol kontrol peta (Zoom 40x40 & Lokasiku 48x48) berpalet terang di atas peta OSM (design.pen 1a).
 class _MapControlButton extends StatelessWidget {
   const _MapControlButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.size = 40,
     this.standalone = false,
-    this.primary = false,
     this.loading = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
+  final double size;
   final bool standalone;
-  final bool primary;
   final bool loading;
 
   @override
   Widget build(BuildContext context) {
     const light = AppColors.light;
-    final bg = primary ? light.primary : light.surface;
-    final fg = primary ? light.onPrimary : light.text;
 
     final button = Material(
-      color: standalone ? bg : Colors.transparent,
-      borderRadius: BorderRadius.circular(AppRadius.md),
+      color: standalone ? light.surface : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderRadius: BorderRadius.circular(12),
         child: SizedBox(
-          width: 40,
-          height: 40,
+          width: size,
+          height: size,
           child: Tooltip(
             message: tooltip,
             child: Center(
               child: loading
                   ? SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: light.primary),
                     )
-                  : Icon(icon, size: 20, color: fg),
+                  : Icon(icon, size: 20, color: light.text),
             ),
           ),
         ),
@@ -694,8 +730,8 @@ class _MapControlButton extends StatelessWidget {
     if (!standalone) return button;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: primary ? null : Border.all(color: light.divider),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: light.divider),
         boxShadow: AppShadow.e1,
       ),
       child: button,
