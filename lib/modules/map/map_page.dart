@@ -333,7 +333,10 @@ class _MapPageState extends State<MapPage> {
                     alignment: Alignment.topCenter,
                     child: GestureDetector(
                       onTap: () => _showStorePopup(pin, store),
-                      child: Sticker(_stickerLabel(pin), kind: _stickerKind(pin)),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Sticker(_stickerLabel(pin), kind: _stickerKind(pin)),
+                      ),
                     ),
                   ),
               ],

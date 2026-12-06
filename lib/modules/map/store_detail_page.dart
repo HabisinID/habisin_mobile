@@ -430,10 +430,13 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                     markers: [
                       Marker(
                         point: point,
-                        width: 110,
-                        height: 40,
+                        width: 140,
+                        height: 44,
                         alignment: Alignment.topCenter,
-                        child: Sticker(store.name, kind: StickerKind.selected),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Sticker('Lokasi toko', kind: StickerKind.selected),
+                        ),
                       ),
                     ],
                   ),
@@ -504,14 +507,17 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                   : null,
               child: Row(
                 children: [
-                  Text(
-                    i == todayIndex ? '${store.weeklyHours[i].day} · hari ini' : store.weeklyHours[i].day,
-                    style: t.bodySmall?.copyWith(
-                      fontWeight: i == todayIndex ? FontWeight.w700 : FontWeight.w500,
-                      color: i == todayIndex ? c.primary : c.text,
+                  Expanded(
+                    child: Text(
+                      i == todayIndex ? '${store.weeklyHours[i].day} · hari ini' : store.weeklyHours[i].day,
+                      style: t.bodySmall?.copyWith(
+                        fontWeight: i == todayIndex ? FontWeight.w700 : FontWeight.w500,
+                        color: i == todayIndex ? c.primary : c.text,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: AppSpace.sm),
                   Text(
                     store.weeklyHours[i].formatted,
                     style: AppText.mono.copyWith(
