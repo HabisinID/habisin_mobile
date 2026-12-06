@@ -26,7 +26,11 @@ class ApiService {
   ApiService._();
   static final ApiService instance = ApiService._();
 
-  static const String baseUrl = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/api';
+  // Default mengarah ke backend PWS; bisa diganti lokal lewat `--dart-define=API_URL=http://127.0.0.1:8000/api`
+  static const String baseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/api',
+  );
 
   // Cookie jar sederhana untuk menyimpan sesi dan CSRF token
   final Map<String, String> _cookies = {};
