@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../modules/catalog/catalog_store.dart';
 import '../modules/order/order_store.dart';
 import '../modules/verification/cashier_store.dart';
 import 'services/api_service.dart';
@@ -21,6 +22,7 @@ class AppProviders extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MultiProvider(
         providers: [
+          ChangeNotifierProvider(create: (_) => CatalogStore()), // Modul 4 & 5
           ChangeNotifierProvider(create: (_) => OrderStore()), // Modul 7
           ChangeNotifierProvider(create: (_) => PartnerOrderStore()), // Modul 7
           ChangeNotifierProvider(create: (_) => CashierStore()), // Modul 8

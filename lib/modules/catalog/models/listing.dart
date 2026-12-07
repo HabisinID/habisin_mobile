@@ -2,6 +2,16 @@
 /// Sesuai schema serializer backend Django REST Framework (DRF).
 library;
 
+const String _backendOrigin = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id';
+
+/// Ubah URL media relatif Django (`/media/...`) menjadi URL absolut agar bisa dimuat Image.network.
+String? resolveMediaUrl(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final value = raw.trim();
+  if (value.startsWith('http://') || value.startsWith('https://')) return value;
+  return value.startsWith('/') ? '$_backendOrigin$value' : '$_backendOrigin/$value';
+}
+
 class StoreSummary {
   final int id;
   final String name;
@@ -32,7 +42,7 @@ class StoreSummary {
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
       isOpen: json['is_open'] as bool? ?? true,
       landmark: json['landmark'] as String? ?? '',
-      profilePicture: json['profile_picture'] as String?,
+      profilePicture: resolveMediaUrl(json['profile_picture'] as String?),
     );
   }
 
@@ -66,7 +76,9 @@ class Listing {
   final bool active;
   final int storeId;
   final StoreSummary? storeSummary;
+  final DateTime? preparedAt;
   final String packaging;
+  final String storageNotes;
   final String allergens;
   final String buyerNotes;
   final bool takenDown;
@@ -89,7 +101,9 @@ class Listing {
     required this.active,
     required this.storeId,
     this.storeSummary,
+    this.preparedAt,
     this.packaging = '',
+    this.storageNotes = '',
     this.allergens = '',
     this.buyerNotes = '',
     this.takenDown = false,
@@ -147,7 +161,7 @@ class Listing {
       price: (json['price'] as num?)?.toInt() ?? 0,
       originalPrice: (json['original_price'] as num?)?.toInt() ?? 0,
       stock: (json['stock'] as num?)?.toInt() ?? 0,
-      image: json['image'] as String?,
+      image: resolveMediaUrl(json['image'] as String?),
       latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
       pickupStart: parseDate(json['pickup_start']),
@@ -157,7 +171,9 @@ class Listing {
       storeSummary: json['store_summary'] != null && json['store_summary'] is Map<String, dynamic>
           ? StoreSummary.fromJson(json['store_summary'] as Map<String, dynamic>)
           : null,
+      preparedAt: parseDate(json['prepared_at']),
       packaging: json['packaging'] as String? ?? '',
+      storageNotes: json['storage_notes'] as String? ?? '',
       allergens: json['allergens'] as String? ?? '',
       buyerNotes: json['buyer_notes'] as String? ?? '',
       takenDown: json['taken_down'] as bool? ?? false,
@@ -182,7 +198,9 @@ class Listing {
         'active': active,
         'store_id': storeId,
         'store_summary': storeSummary?.toJson(),
+        'prepared_at': preparedAt?.toIso8601String(),
         'packaging': packaging,
+        'storage_notes': storageNotes,
         'allergens': allergens,
         'buyer_notes': buyerNotes,
         'taken_down': takenDown,

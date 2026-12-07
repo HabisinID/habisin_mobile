@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
+import '../../modules/catalog/models/store_detail.dart';
 
 /// Error dari backend. [status] null = tidak ada jawaban (koneksi putus/timeout).
 class ApiException implements Exception {
@@ -77,18 +79,22 @@ class ApiService {
     return _csrfToken ?? '';
   }
 
-  /// Header standar untuk setiap request
+  /// Header standar untuk setiap request (lewati Referer/Cookie di Web karena diblokir browser).
   Map<String, String> _buildHeaders({bool isJson = true}) {
     final headers = <String, String>{
-      'Referer': 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/',
       'Accept': 'application/json',
     };
+    if (!kIsWeb) {
+      headers['Referer'] = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/';
+    }
     if (isJson) {
       headers['Content-Type'] = 'application/json';
     }
-    final cookie = _cookieHeader;
-    if (cookie.isNotEmpty) {
-      headers['Cookie'] = cookie;
+    if (!kIsWeb) {
+      final cookie = _cookieHeader;
+      if (cookie.isNotEmpty) {
+        headers['Cookie'] = cookie;
+      }
     }
     if (_csrfToken != null && _csrfToken!.isNotEmpty) {
       headers['X-CSRFToken'] = _csrfToken!;
@@ -110,6 +116,7 @@ class ApiService {
       if (data != null) req.body = jsonEncode(data);
       response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 15));
     } on Exception {
+      // Pesan netral agar panduan pemulihan koneksi tetap akurat saat offline/timeout di semua platform
       throw const ApiException('Koneksi terputus. Periksa internet, lalu coba lagi.');
     }
     _updateCookies(response);
@@ -136,56 +143,53 @@ class ApiService {
   // Modul 5 & 4: Katalog Publik & Peta Sebaran Makanan
   // ===========================================================================
 
-  /// Mengambil seluruh listing makanan aktif publik
+  /// Mengambil seluruh listing makanan aktif publik via `request()` agar ikut MockClient & timeout.
   Future<List<Listing>> fetchListings() async {
-    final uri = Uri.parse('$baseUrl/listings');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
+    final body = await request('GET', 'listings');
+    try {
       if (body is List) {
         return body
-            .map((item) => Listing.fromJson(item as Map<String, dynamic>))
-            .where((l) => !l.takenDown)
+            .whereType<Map<String, dynamic>>()
+            .map(Listing.fromJson)
+            .where((l) => !l.takenDown) // Sembunyikan listing yang diturunkan admin
             .toList();
       }
       return [];
-    } else {
-      throw _parseError(response, 'Gagal memuat katalog makanan surplus.');
+    } catch (_) {
+      throw const ApiException('Format data katalog dari server tidak sesuai.');
     }
   }
 
-  /// Mengambil detail toko publik berdasarkan store ID
-  Future<StoreSummary> fetchStoreDetail(int storeId) async {
-    final uri = Uri.parse('$baseUrl/stores/$storeId');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
-      return StoreSummary.fromJson(body as Map<String, dynamic>);
-    } else {
-      throw _parseError(response, 'Gagal memuat profil toko.');
+  /// Mengambil detail lengkap toko publik berdasarkan store ID (`GET /api/stores/<id>`).
+  Future<StoreDetail> fetchStoreDetail(int storeId) async {
+    final body = await request('GET', 'stores/$storeId');
+    try {
+      return StoreDetail.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data profil toko dari server tidak sesuai.');
     }
   }
 
-  /// Mengambil listing makanan khusus milik toko tertentu
+  /// Mengambil listing makanan aktif milik toko tertentu (`GET /api/stores/<id>/listings`).
   Future<List<Listing>> fetchStoreListings(int storeId) async {
-    final uri = Uri.parse('$baseUrl/stores/$storeId/listings');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
+    final body = await request('GET', 'stores/$storeId/listings');
+    try {
       if (body is List) {
-        return body
-            .map((item) => Listing.fromJson(item as Map<String, dynamic>))
-            .toList();
+        return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
       }
       return [];
-    } else {
-      throw _parseError(response, 'Gagal memuat makanan toko.');
+    } catch (_) {
+      throw const ApiException('Format data makanan toko dari server tidak sesuai.');
+    }
+  }
+
+  /// Mengambil ringkasan rating dan daftar ulasan toko (`GET /api/stores/<id>/reviews`).
+  Future<StoreReviewOverview> fetchStoreReviews(int storeId) async {
+    final body = await request('GET', 'stores/$storeId/reviews');
+    try {
+      return StoreReviewOverview.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data ulasan toko dari server tidak sesuai.');
     }
   }
 

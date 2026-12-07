@@ -69,19 +69,23 @@ class _RoleShellState extends State<_RoleShell> {
   @override
   Widget build(BuildContext context) {
     final tabs = _tabs[widget.role]!;
+    // Tab Jelajahi (Pembeli index 0) memakai Top overlay melayang di atas peta sesuai design.pen A81HUB (1a/1b).
+    final hideAppBar = widget.role == Role.pembeli && _index == 0;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(tabs[_index].label),
-        actions: [
-          // Admin tidak punya tab Akun; akun dibuka dari avatar (desain 20).
-          if (widget.role == Role.admin)
-            IconButton(
-              tooltip: 'Akun',
-              icon: const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 18)),
-              onPressed: () => Navigator.pushNamed(context, AppRoutes.account),
+      appBar: hideAppBar
+          ? null
+          : AppBar(
+              title: Text(tabs[_index].label),
+              actions: [
+                // Admin tidak punya tab Akun; akun dibuka dari avatar (desain 20).
+                if (widget.role == Role.admin)
+                  IconButton(
+                    tooltip: 'Akun',
+                    icon: const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 18)),
+                    onPressed: () => Navigator.pushNamed(context, AppRoutes.account),
+                  ),
+              ],
             ),
-        ],
-      ),
       // IndexedStack menjaga state tiap tab (scroll, input) saat berpindah.
       body: IndexedStack(index: _index, children: [for (final t in tabs) t.page]),
       bottomNavigationBar: BottomNav(
