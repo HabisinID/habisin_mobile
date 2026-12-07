@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import 'complaint_page.dart';
 import '../order/models/reservation.dart';
 import '../order/order_api.dart';
 import 'review_api.dart';
@@ -22,7 +23,15 @@ class _ReviewPageState extends State<ReviewPage> {
   List<ComplaintRecord> _complaints = [];
   ReservationFeedback? _feedback;
   Reservation? _order;
+  ReviewRecord? _savedReview;
+  int _feedbackTab = 0;
+  int? _editingReviewId;
+  int? _confirmDeleteReviewId;
+  bool _confirmFormDelete = false;
+  int _editRating = 5;
+  final _editComment = TextEditingController();
   int _rating = 0;
+  String? _reviewError;
   final Set<String> _selectedTags = {};
   static const _positiveTags = [
     'Masih segar',
@@ -30,9 +39,7 @@ class _ReviewPageState extends State<ReviewPage> {
     'Kasir ramah',
     'Sesuai foto',
   ];
-  String _reason = 'hygiene';
-  final _comment = TextEditingController(),
-      _description = TextEditingController();
+  final _comment = TextEditingController();
   bool _busy = false;
 
   @override
@@ -44,7 +51,7 @@ class _ReviewPageState extends State<ReviewPage> {
   @override
   void dispose() {
     _comment.dispose();
-    _description.dispose();
+    _editComment.dispose();
     super.dispose();
   }
 
@@ -58,9 +65,11 @@ class _ReviewPageState extends State<ReviewPage> {
         _order = await OrderApi.get(widget.reservationId!);
         _feedback = await ReviewApi.feedback(widget.reservationId!);
         if (_feedback?.review != null) {
-          _rating = _feedback!.review!.rating;
-          _comment.text = _feedback!.review!.comment;
+          _loadReviewDraft(_feedback!.review!);
         }
+        if (!mounted) return;
+        setState(() => _loading = false);
+        return;
       }
       final mine = await ReviewApi.mine();
       if (!mounted) return;
@@ -79,37 +88,60 @@ class _ReviewPageState extends State<ReviewPage> {
     }
   }
 
-  Future<void> _submit({bool complaint = false}) async {
+  Future<void> _submit() async {
     final id = widget.reservationId;
     if (id == null) return;
-    if (complaint && _description.text.trim().length < 10) {
-      showMessage(context, 'Jelaskan masalah minimal 10 karakter.');
-      return;
+    setState(() {
+      _busy = true;
+      _reviewError = null;
+    });
+    try {
+      final saved = await ReviewApi.saveReview(
+        reservationId: id,
+        reviewId: _feedback?.review?.id,
+        rating: _rating,
+        comment: [
+          if (_selectedTags.isNotEmpty) _selectedTags.join(', '),
+          _comment.text.trim(),
+        ].where((s) => s.isNotEmpty).join(' · '),
+      );
+      if (!mounted) return;
+      setState(() => _savedReview = saved);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _reviewError = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _loadReviewDraft(ReviewRecord review) {
+    _rating = review.rating;
+    final separator = review.comment.indexOf(' · ');
+    final firstPart = separator < 0
+        ? review.comment
+        : review.comment.substring(0, separator);
+    final candidateTags = firstPart.split(', ');
+    final hasSavedTags =
+        candidateTags.isNotEmpty && candidateTags.every(_positiveTags.contains);
+    if (hasSavedTags) {
+      _selectedTags
+        ..clear()
+        ..addAll(candidateTags);
+      _comment.text = separator < 0
+          ? ''
+          : review.comment.substring(separator + ' · '.length);
+    } else {
+      _selectedTags.clear();
+      _comment.text = review.comment;
+    }
+  }
+
+  Future<void> _deleteReview(ReviewRecord review) async {
     setState(() => _busy = true);
     try {
-      if (complaint) {
-        await ReviewApi.createComplaint(
-          reservationId: id,
-          reason: _reason,
-          description: _description.text.trim(),
-        );
-      } else {
-        await ReviewApi.saveReview(
-          reservationId: id,
-          reviewId: _feedback?.review?.id,
-          rating: _rating,
-          comment: [
-            if (_selectedTags.isNotEmpty) _selectedTags.join(', '),
-            _comment.text.trim(),
-          ].where((s) => s.isNotEmpty).join(' · '),
-        );
-      }
+      await ReviewApi.deleteReview(review.id);
       if (!mounted) return;
-      showMessage(
-        context,
-        complaint ? 'Komplain berhasil dikirim.' : 'Ulasan berhasil disimpan.',
-      );
+      setState(() => _confirmFormDelete = false);
       await _load();
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message);
@@ -118,31 +150,476 @@ class _ReviewPageState extends State<ReviewPage> {
     }
   }
 
-  Future<void> _deleteReview(ReviewRecord review) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus ulasan?'),
-        content: const Text('Ulasan ini akan dihapus dari profil toko.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+  void _beginEdit(ReviewRecord review) {
+    setState(() {
+      _editingReviewId = review.id;
+      _confirmDeleteReviewId = null;
+      _editRating = review.rating;
+      _editComment.text = review.comment;
+      _error = null;
+    });
+  }
+
+  Future<void> _saveAccountReview(ReviewRecord review) async {
+    setState(() => _busy = true);
     try {
-      await ReviewApi.deleteReview(review.id);
-      await _load();
+      final updated = await ReviewApi.updateReview(
+        reviewId: review.id,
+        rating: _editRating,
+        comment: _editComment.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _reviews = [
+          for (final item in _reviews) item.id == updated.id ? updated : item,
+        ];
+        _editingReviewId = null;
+      });
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _deleteAccountReview(ReviewRecord review) async {
+    setState(() => _busy = true);
+    try {
+      await ReviewApi.deleteReview(review.id);
+      if (!mounted) return;
+      setState(() {
+        _reviews = _reviews.where((item) => item.id != review.id).toList();
+        _confirmDeleteReviewId = null;
+        if (_editingReviewId == review.id) _editingReviewId = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _feedbackDate(DateTime date, {bool withTime = false}) {
+    final local = date.toLocal();
+    final value =
+        '${local.day} ${_monthName(local.month)}${local.year == DateTime.now().year ? '' : ' ${local.year}'}';
+    return withTime
+        ? '$value · ${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}'
+        : value;
+  }
+
+  String _complaintReason(String reason) => switch (reason) {
+    'hygiene' => 'Masalah kebersihan',
+    'freshness' => 'Makanan basi atau tidak segar',
+    'mismatch' => 'Makanan tidak sesuai pesanan',
+    _ => 'Masalah lainnya',
+  };
+
+  String _complaintStatus(ComplaintStatus status) => switch (status) {
+    ComplaintStatus.open => 'Menunggu ditinjau',
+    ComplaintStatus.reviewed => 'Sedang ditinjau',
+    ComplaintStatus.resolved => 'Selesai',
+  };
+
+  Widget _accountFeedback(AppColors c) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+        child: Row(
+          children: [
+            _feedbackTabButton('Ulasan · ${_reviews.length}', 0),
+            _feedbackTabButton('Laporan · ${_complaints.length}', 1),
+          ],
+        ),
+      ),
+      Divider(height: 1, color: c.divider),
+      Expanded(child: _feedbackTab == 0 ? _reviewsTab(c) : _complaintsTab(c)),
+    ],
+  );
+
+  Widget _feedbackTabButton(String label, int index) {
+    final selected = _feedbackTab == index;
+    final c = AppColors.of(context);
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _feedbackTab = index),
+        child: Container(
+          height: 52,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? c.primary : Colors.transparent,
+                width: 3,
+              ),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? c.primary : c.textMuted,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _reviewsTab(AppColors c) => ListView(
+    padding: const EdgeInsets.all(AppSpace.lg),
+    children: [
+      Text(
+        'Lihat dan kelola ulasan makanan yang pernah kamu bagikan.',
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: c.textMuted),
+      ),
+      const SizedBox(height: AppSpace.md),
+      if (_reviews.isEmpty)
+        _emptyReviews(c)
+      else
+        for (final review in _reviews) _accountReviewCard(review, c),
+    ],
+  );
+
+  Widget _emptyReviews(AppColors c) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: AppSpace.xxl),
+    child: Column(
+      children: [
+        CircleAvatar(
+          radius: 42,
+          backgroundColor: c.primaryTint,
+          child: Icon(Icons.star_outline, color: c.primary, size: 42),
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Text(
+          'Kamu belum menulis ulasan.',
+          style: Theme.of(context).textTheme.titleLarge,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          'Setelah pesanan selesai diambil, ulasanmu akan muncul di sini.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.textMuted),
+        ),
+        const SizedBox(height: AppSpace.lg),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.maybePop(context),
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: const Text('Buka Pesanan saya'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _accountReviewCard(ReviewRecord review, AppColors c) {
+    final editing = _editingReviewId == review.id;
+    final confirmingDelete = _confirmDeleteReviewId == review.id;
+    final edited =
+        review.updatedAt != null && review.updatedAt != review.createdAt;
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpace.md),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: editing || confirmingDelete
+              ? (confirmingDelete ? c.error : c.primary)
+              : c.divider,
+          width: editing || confirmingDelete ? 2 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        review.storeName,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${review.listingName} · ${_feedbackDate(review.createdAt)}',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: c.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (editing)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.primaryTint,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text('Sedang diubah'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpace.sm),
+            if (editing) ...[
+              Row(
+                children: [
+                  for (var value = 1; value <= 5; value++)
+                    IconButton(
+                      tooltip: '$value bintang',
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _editRating = value),
+                      icon: Icon(
+                        value <= _editRating ? Icons.star : Icons.star_border,
+                        color: c.sticker,
+                        size: 26,
+                      ),
+                    ),
+                ],
+              ),
+              Text(
+                '$_editRating dari 5 · ${_editRating == 5
+                    ? 'Sangat bagus'
+                    : _editRating == 4
+                    ? 'Bagus'
+                    : 'Cukup'}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpace.sm),
+              TextField(
+                controller: _editComment,
+                maxLength: 1000,
+                minLines: 3,
+                maxLines: 5,
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+              ),
+              Text(
+                'Tersimpan setelah kamu ketuk Simpan.',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textMuted),
+              ),
+              const SizedBox(height: AppSpace.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      'Simpan perubahan',
+                      loading: _busy,
+                      onPressed: _busy
+                          ? null
+                          : () => _saveAccountReview(review),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _editingReviewId = null),
+                    child: const Text('Batal'),
+                  ),
+                ],
+              ),
+            ] else ...[
+              Row(
+                children: [
+                  for (var value = 1; value <= 5; value++)
+                    Icon(
+                      value <= review.rating ? Icons.star : Icons.star_border,
+                      color: value <= review.rating ? c.sticker : c.border,
+                      size: 20,
+                    ),
+                  const SizedBox(width: AppSpace.sm),
+                  Text(
+                    '${review.rating}/5',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                review.comment.isEmpty
+                    ? 'Kamu tidak menambahkan komentar.'
+                    : review.comment,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const Divider(height: AppSpace.lg),
+              if (confirmingDelete)
+                Container(
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  decoration: BoxDecoration(
+                    color: c.errorTint,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Hapus ulasan ini?',
+                        style: TextStyle(
+                          color: c.error,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpace.xs),
+                      const Text(
+                        'Ulasan hilang dari halaman toko dan rating toko dihitung ulang. Tidak bisa dikembalikan.',
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppButton.destructive(
+                              _busy ? 'Menghapus…' : 'Ya, hapus ulasan',
+                              onPressed: _busy
+                                  ? null
+                                  : () => _deleteAccountReview(review),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpace.sm),
+                          OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(
+                                    () => _confirmDeleteReviewId = null,
+                                  ),
+                            child: const Text('Batal'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${edited ? 'Diubah' : 'Dikirim'} ${_feedbackDate(edited ? review.updatedAt! : review.createdAt, withTime: true)}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textMuted),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _beginEdit(review),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Ubah'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () =>
+                          setState(() => _confirmDeleteReviewId = review.id),
+                      icon: Icon(Icons.delete_outline, color: c.error),
+                      label: Text('Hapus', style: TextStyle(color: c.error)),
+                    ),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _complaintsTab(AppColors c) => ListView(
+    padding: const EdgeInsets.all(AppSpace.lg),
+    children: [
+      Text(
+        'Laporan masalah makanan dan perkembangan penanganannya.',
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: c.textMuted),
+      ),
+      const SizedBox(height: AppSpace.md),
+      if (_complaints.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.lg),
+            child: Text(
+              'Kamu belum mengirim komplain.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        )
+      else
+        for (final complaint in _complaints)
+          _accountComplaintCard(complaint, c),
+    ],
+  );
+
+  Widget _accountComplaintCard(ComplaintRecord complaint, AppColors c) {
+    final (statusColor, statusBackground) = switch (complaint.status) {
+      ComplaintStatus.open => (c.urgencyText, c.urgencyTint),
+      ComplaintStatus.reviewed => (c.primary, c.primaryTint),
+      ComplaintStatus.resolved => (c.success, c.surface2),
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpace.md),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _complaintReason(complaint.reason),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        complaint.storeName,
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: c.textMuted),
+                      ),
+                      Text(
+                        '${_feedbackDate(complaint.createdAt)} · Pesanan #${complaint.reservationId}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBackground,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    _complaintStatus(complaint.status),
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              complaint.description,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _orderSummary(Reservation order) {
@@ -229,6 +706,64 @@ class _ReviewPageState extends State<ReviewPage> {
     'Des',
   ][month - 1];
 
+  Widget _reviewConfirmation(AppColors c, ReviewRecord review) => ListView(
+    padding: const EdgeInsets.all(AppSpace.lg),
+    children: [
+      CircleAvatar(
+        radius: 34,
+        backgroundColor: c.primaryTint,
+        child: Icon(Icons.check, color: c.success, size: 36),
+      ),
+      const SizedBox(height: AppSpace.lg),
+      Text(
+        'Terima kasih atas ulasanmu!',
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: AppSpace.sm),
+      Text(
+        'Ulasanmu membantu pembeli lain memilih makanan dan membantu toko meningkatkan layanannya.',
+        style: Theme.of(context).textTheme.bodyLarge,
+      ),
+      const SizedBox(height: AppSpace.lg),
+      if (_order != null) _orderSummary(_order!),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                review.listingName,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                children: [
+                  for (var value = 1; value <= 5; value++)
+                    Icon(
+                      value <= review.rating ? Icons.star : Icons.star_border,
+                      color: value <= review.rating ? c.sticker : c.border,
+                      size: 20,
+                    ),
+                ],
+              ),
+              if (review.comment.isNotEmpty) ...[
+                const SizedBox(height: AppSpace.sm),
+                Text(review.comment),
+              ],
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: AppSpace.lg),
+      AppButton(
+        'Kembali ke pesanan',
+        expand: true,
+        onPressed: () => Navigator.maybePop(context),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -236,11 +771,29 @@ class _ReviewPageState extends State<ReviewPage> {
         _feedback?.review != null || _feedback?.canReview == true;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.reservationId == null ? 'Ulasan & Komplain' : 'Tulis ulasan',
-        ),
+        title: widget.reservationId == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Ulasan & laporan'),
+                  Text(
+                    'Akun · ${_reviews.length} ulasan',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              )
+            : Text(
+                _savedReview != null
+                    ? 'Ulasan tersimpan'
+                    : _feedback?.review != null
+                    ? 'Edit ulasan'
+                    : _feedback?.canReview == true
+                    ? 'Tulis ulasan'
+                    : 'Ulasan & laporan',
+              ),
       ),
-      bottomNavigationBar: widget.reservationId != null && reviewEligible
+      bottomNavigationBar:
+          widget.reservationId != null && reviewEligible && _savedReview == null
           ? SafeArea(
               child: Container(
                 color: c.surface,
@@ -256,7 +809,7 @@ class _ReviewPageState extends State<ReviewPage> {
                           child: Text(
                             _rating == 0
                                 ? 'Pilih rating dulu untuk mengirim ulasan.'
-                                : 'Ulasan tampil di halaman toko.',
+                                : 'Ulasanmu tampil di halaman ${_order?.listing.store ?? 'toko'} dan membantu pembeli lain.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
@@ -290,6 +843,10 @@ class _ReviewPageState extends State<ReviewPage> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? StateView.error(message: _error, onAction: _load)
+          : widget.reservationId == null
+          ? _accountFeedback(c)
+          : _savedReview != null
+          ? _reviewConfirmation(c, _savedReview!)
           : ListView(
               padding: const EdgeInsets.all(AppSpace.lg),
               children: [
@@ -319,7 +876,10 @@ class _ReviewPageState extends State<ReviewPage> {
                                   minHeight: 40,
                                 ),
                                 padding: EdgeInsets.zero,
-                                onPressed: () => setState(() => _rating = i),
+                                onPressed: () => setState(() {
+                                  _rating = i;
+                                  _reviewError = null;
+                                }),
                                 icon: Icon(
                                   i <= _rating ? Icons.star : Icons.star_border,
                                   color: i <= _rating ? c.sticker : c.border,
@@ -353,6 +913,7 @@ class _ReviewPageState extends State<ReviewPage> {
                                   v
                                       ? _selectedTags.add(tag)
                                       : _selectedTags.remove(tag);
+                                  _reviewError = null;
                                 }),
                               ),
                           ],
@@ -367,17 +928,78 @@ class _ReviewPageState extends State<ReviewPage> {
                           maxLength: 500,
                           minLines: 5,
                           maxLines: 7,
+                          onChanged: (_) => setState(() => _reviewError = null),
                           decoration: const InputDecoration(
                             hintText: 'Misal: rotinya masih lembut, kasir cepat cek kode…',
                             helperText: 'Hindari nomor HP atau data pribadi.',
                             border: OutlineInputBorder(),
                           ),
                         ),
-                        if (_feedback?.review != null)
-                          TextButton(
-                            onPressed: () => _deleteReview(_feedback!.review!),
-                            child: const Text('Hapus ulasan'),
+                        if (_reviewError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                            child: Text(
+                              _reviewError!,
+                              style: TextStyle(color: c.error),
+                            ),
                           ),
+                        if (_feedback?.review != null) ...[
+                          if (_confirmFormDelete)
+                            Container(
+                              padding: const EdgeInsets.all(AppSpace.md),
+                              decoration: BoxDecoration(
+                                color: c.errorTint,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Hapus ulasan untuk produk ini?',
+                                    style: TextStyle(
+                                      color: c.error,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpace.sm),
+                                  const Text(
+                                    'Ulasan di halaman toko akan dihapus dan rating toko dihitung ulang. Tindakan ini tidak dapat dibatalkan.',
+                                  ),
+                                  const SizedBox(height: AppSpace.md),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: AppButton.destructive(
+                                          _busy ? 'Menghapus…' : 'Ya, hapus',
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _deleteReview(
+                                                  _feedback!.review!,
+                                                ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpace.sm),
+                                      OutlinedButton(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => setState(
+                                                () =>
+                                                    _confirmFormDelete = false,
+                                              ),
+                                        child: const Text('Batal'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _confirmFormDelete = true),
+                              child: const Text('Hapus ulasan'),
+                            ),
+                        ],
                       ],
                     ),
                   ],
@@ -391,134 +1013,37 @@ class _ReviewPageState extends State<ReviewPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _feedback?.complaint == null
-                                  ? 'Laporkan masalah'
-                                  : 'Komplain kamu',
+                              'Laporkan masalah',
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            if (_feedback?.complaint == null) ...[
-                              DropdownButtonFormField<String>(
-                                initialValue: _reason,
-                                decoration: const InputDecoration(
-                                  labelText: 'Kategori',
-                                ),
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: 'hygiene',
-                                    child: Text('Kebersihan'),
+                            Text(
+                              _feedback?.complaint == null
+                                  ? 'Makanan tidak layak atau ada masalah dengan pesanan?'
+                                  : 'Laporanmu ${_feedback!.complaint!.statusLabel.toLowerCase()}.',
+                            ),
+                            const SizedBox(height: AppSpace.sm),
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ComplaintPage(
+                                    reservationId: widget.reservationId!,
                                   ),
-                                  DropdownMenuItem(
-                                    value: 'freshness',
-                                    child: Text('Kesegaran makanan'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'mismatch',
-                                    child: Text('Tidak sesuai pesanan'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'other',
-                                    child: Text('Lainnya'),
-                                  ),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) setState(() => _reason = v);
-                                },
-                              ),
-                              const SizedBox(height: AppSpace.md),
-                              TextField(
-                                controller: _description,
-                                minLines: 3,
-                                maxLines: 6,
-                                maxLength: 2000,
-                                decoration: const InputDecoration(
-                                  labelText:
-                                      'Ceritakan masalah (minimal 10 karakter)',
-                                  border: OutlineInputBorder(),
                                 ),
                               ),
-                              const SizedBox(height: AppSpace.md),
-                              AppButton(
-                                'Kirim komplain',
-                                loading: _busy,
-                                onPressed: _busy
-                                    ? null
-                                    : () => _submit(complaint: true),
+                              icon: const Icon(Icons.flag_outlined),
+                              label: Text(
+                                _feedback?.complaint == null
+                                    ? 'Laporkan masalah'
+                                    : 'Lihat laporan',
                               ),
-                            ] else
-                              Text(
-                                'Status: ${_feedback!.complaint!.statusLabel}',
-                              ),
+                            ),
                           ],
                         ),
                       ),
                     ),
                   ],
                 ],
-                const SizedBox(height: AppSpace.xl),
-                Text(
-                  'Ulasan saya',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (_reviews.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('Belum ada ulasan.'),
-                  ),
-                for (final review in _reviews)
-                  Card(
-                    child: ListTile(
-                      title: Text(review.listingName),
-                      subtitle: Text(
-                        '${review.storeName} · ${'★' * review.rating}\n${review.comment}',
-                      ),
-                      isThreeLine: true,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (review.reservationId != null)
-                            IconButton(
-                              tooltip: 'Edit ulasan',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ReviewPage(
-                                    reservationId: review.reservationId,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: 'Hapus ulasan',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _deleteReview(review),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: AppSpace.md),
-                Text(
-                  'Komplain saya',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (_complaints.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('Belum ada komplain.'),
-                  ),
-                for (final complaint in _complaints)
-                  Card(
-                    child: ListTile(
-                      title: Text(
-                        'Pesanan #${complaint.reservationId} · ${complaint.storeName}',
-                      ),
-                      subtitle: Text(
-                        '${complaint.description}\n${complaint.statusLabel}',
-                      ),
-                      isThreeLine: true,
-                    ),
-                  ),
               ],
             ),
     );

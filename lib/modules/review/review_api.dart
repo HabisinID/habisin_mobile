@@ -12,11 +12,13 @@ class ReviewRecord {
     required this.rating,
     required this.comment,
     required this.createdAt,
+    this.updatedAt,
   });
   final int id, listingId, rating;
   final int? reservationId;
   final String listingName, storeName, comment;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   factory ReviewRecord.fromJson(Map<String, dynamic> j) => ReviewRecord(
     id: j['id'] as int,
     reservationId: j['reservation_id'] as int?,
@@ -26,6 +28,9 @@ class ReviewRecord {
     rating: j['rating'] as int,
     comment: j['comment'] as String? ?? '',
     createdAt: DateTime.parse(j['created_at'] as String),
+    updatedAt: j['updated_at'] == null
+        ? null
+        : DateTime.parse(j['updated_at'] as String),
   );
 }
 
@@ -130,6 +135,17 @@ class ReviewApi {
   static Future<void> deleteReview(int id) async {
     await _api.request('DELETE', 'reviews/$id');
   }
+
+  static Future<ReviewRecord> updateReview({
+    required int reviewId,
+    required int rating,
+    required String comment,
+  }) async => ReviewRecord.fromJson(
+    await _api.request('PATCH', 'reviews/$reviewId', {
+      'rating': rating,
+      'comment': comment,
+    }) as Map<String, dynamic>,
+  );
 
   static Future<StoreReviews> storeReviews(int storeId) async =>
       StoreReviews.fromJson(

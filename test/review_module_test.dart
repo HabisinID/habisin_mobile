@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/modules/review/review_api.dart';
+import 'package:habisin_mobile/modules/review/complaint_page.dart';
 import 'package:habisin_mobile/modules/review/review_page.dart';
 
 void main() {
@@ -135,8 +136,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Rating keseluruhan *'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Enak sekali');
     await tester.tap(find.byTooltip('Beri 5 bintang'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('5 · Sangat bagus'), findsOneWidget);
     await tester.tap(find.text('Kirim ulasan'));
     await tester.pumpAndSettle();
     expect(
@@ -145,7 +149,7 @@ void main() {
       ),
       isTrue,
     );
-    expect(find.text('Ulasan berhasil disimpan.'), findsOneWidget);
+    expect(find.text('Terima kasih atas ulasanmu!'), findsOneWidget);
   });
 
   testWidgets('buyer complaint requires enough detail before sending', (
@@ -154,17 +158,21 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: const ReviewPage(reservationId: 34),
+        home: const ComplaintPage(reservationId: 34),
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Kategori laporan'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Detail masalah'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     final fields = find.byType(TextField);
     await tester.enterText(fields.last, 'Kurang');
-    final submit = find.text('Kirim komplain');
-    await tester.ensureVisible(submit);
-    await tester.pumpAndSettle();
+    final submit = find.text('Kirim laporan');
     await tester.tap(submit);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Jelaskan masalah minimal 10 karakter.'), findsOneWidget);
     expect(
       requests.any(
