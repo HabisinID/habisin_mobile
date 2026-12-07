@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
@@ -31,8 +32,10 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
   StoreDetail? _store;
   List<Listing> _listings = const [];
   StoreReviewOverview? _reviews;
+  bool _reviewsFailed = false;
   bool _loading = true;
   ApiException? _error;
+  int _loadGen = 0; // Penanda generasi request agar respons lama tidak menimpa data terbaru
 
   @override
   void initState() {
@@ -42,40 +45,45 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
 
   /// Muat detail toko (`GET /stores/<id>`), listing aktif, dan ulasan dari backend DRF.
   Future<void> _loadStore() async {
+    final gen = ++_loadGen;
     setState(() {
       _loading = true;
       _error = null;
+      _reviewsFailed = false;
     });
 
     try {
-      // Jalankan 3 request sekaligus agar halaman terbuka lebih cepat
+      // Jalankan 3 request sekaligus; kegagalan ulasan ditandai terpisah agar profil tetap tampil
+      var reviewsError = false;
       final storeFuture = ApiService.instance.fetchStoreDetail(widget.storeId);
       final listingsFuture = ApiService.instance.fetchStoreListings(widget.storeId);
-      final reviewsFuture = ApiService.instance
-          .fetchStoreReviews(widget.storeId)
-          .catchError((_) => StoreReviewOverview(
-                storeId: widget.storeId,
-                averageRating: null,
-                reviewCount: 0,
-                reviews: const [],
-              ));
+      final reviewsFuture = ApiService.instance.fetchStoreReviews(widget.storeId).catchError((_) {
+        reviewsError = true;
+        return StoreReviewOverview(
+          storeId: widget.storeId,
+          averageRating: null,
+          reviewCount: 0,
+          reviews: const [],
+        );
+      });
 
       final results = await Future.wait<Object>([storeFuture, listingsFuture, reviewsFuture]);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return; // Abaikan hasil dari request yang sudah basi
       setState(() {
         _store = results[0] as StoreDetail;
         _listings = results[1] as List<Listing>;
         _reviews = results[2] as StoreReviewOverview;
+        _reviewsFailed = reviewsError;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = e;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = const ApiException('Gagal memuat profil toko.');
         _loading = false;
@@ -129,8 +137,25 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
     final distanceText = CatalogStore.formatDistance(distanceMeters);
     final walkMinutes = distanceMeters.isFinite ? (distanceMeters / 75).ceil().clamp(1, 999) : null;
 
+    // Banner error inline jika refresh gagal sementara data profil lama masih ditampilkan
+    final refreshErrorBanner = _error != null
+        ? [
+            ErrorBand(_error!.message),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _loadStore,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Coba lagi'),
+              ),
+            ),
+            const SizedBox(height: AppSpace.sm),
+          ]
+        : const <Widget>[];
+
     // Susun blok kiri (utama) dan blok kanan (info lokasi & jam buka) agar otomatis 2 kolom di layar lebar
     final leftBlocks = <Widget>[
+      ...refreshErrorBanner,
       _buildHeaderCard(context, store, distanceText),
       const SizedBox(height: AppSpace.xl),
       _buildListingsSection(context, store),
@@ -152,6 +177,7 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
 
     // Di HP (< 720px), urutkan sesuai design.pen 16a: Header → Listing → Lokasi → Jam Buka → Ulasan → Tentang
     final mobileOrder = <Widget>[
+      ...refreshErrorBanner,
       _buildHeaderCard(context, store, distanceText),
       const SizedBox(height: AppSpace.xl),
       _buildListingsSection(context, store),
@@ -242,7 +268,9 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (reviewCount > 0 && avgRating != null)
+                        if (_reviewsFailed)
+                          Text('Ulasan tidak tersedia', style: t.bodySmall?.copyWith(color: c.textMuted))
+                        else if (reviewCount > 0 && avgRating != null)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -415,30 +443,56 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
           if (hasCoords)
             SizedBox(
               height: 180,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCenter: point,
-                  initialZoom: 16.0,
-                  interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-                ),
+              child: Stack(
                 children: [
-                  TileLayer(
-                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.habisin.habisin_mobile',
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: point,
-                        width: 140,
-                        height: 44,
-                        alignment: Alignment.topCenter,
-                        child: const FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Sticker('Lokasi toko', kind: StickerKind.selected),
-                        ),
+                  FlutterMap(
+                    options: MapOptions(
+                      initialCenter: point,
+                      initialZoom: 16.0,
+                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.habisin.habisin_mobile',
+                      ),
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: point,
+                            width: 140,
+                            height: 44,
+                            alignment: Alignment.topCenter,
+                            child: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Sticker('Lokasi toko', kind: StickerKind.selected),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
+                  ),
+                  // Atribusi wajib sesuai OpenStreetMap Foundation Tile Usage Policy
+                  Positioned(
+                    right: 8,
+                    bottom: 6,
+                    child: InkWell(
+                      onTap: () => launchUrl(
+                        Uri.parse('https://www.openstreetmap.org/copyright'),
+                        mode: LaunchMode.externalApplication,
+                      ).catchError((_) => false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          '© OpenStreetMap',
+                          style: TextStyle(fontSize: 10, color: Color(0xFF14301F)),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -555,7 +609,28 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
           ],
         ),
         const SizedBox(height: AppSpace.sm),
-        if (list.isEmpty)
+        if (_reviewsFailed)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpace.lg),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: c.divider),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Gagal memuat ulasan pembeli.',
+                    style: t.bodySmall?.copyWith(color: c.textMuted),
+                  ),
+                ),
+                TextButton(onPressed: _loadStore, child: const Text('Coba lagi')),
+              ],
+            ),
+          )
+        else if (list.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(AppSpace.lg),

@@ -2,6 +2,7 @@
 /// Satu sumber data agar filter, pencarian, dan lokasi GPS otomatis sinkron.
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,7 +16,12 @@ class StoreMapPin {
   final int storeId;
   final String storeName;
   final String address;
+
+  /// Koordinat asli toko untuk perhitungan jarak dan rute OSM.
   final LatLng point;
+
+  /// Koordinat tampilan marker (bisa sedikit digeser bila ada toko lain di titik yang sama).
+  final LatLng displayPoint;
   final List<Listing> listings;
 
   const StoreMapPin({
@@ -23,8 +29,9 @@ class StoreMapPin {
     required this.storeName,
     required this.address,
     required this.point,
+    LatLng? displayPoint,
     required this.listings,
-  });
+  }) : displayPoint = displayPoint ?? point;
 
   /// Listing utama yang ditampilkan pada stiker harga di peta (prioritas donasi/urgent/termurah).
   Listing get primary => listings.first;
@@ -99,6 +106,7 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
 
   /// Minta izin dan baca koordinat GPS; jika ditolak/gagal, tetap memakai Beji, Depok.
   Future<bool> detectUserLocation() async {
+    if (locationBusy) return false; // Cegah dua request GPS berjalan bersamaan
     locationBusy = true;
     notifyListeners();
     try {
@@ -115,14 +123,21 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
         _setFallbackLocation();
         return false;
       }
-      // Ambil lokasi terakhir atau baca koordinat baru dengan akurasi rendah agar hemat baterai
-      final pos = await Geolocator.getLastKnownPosition() ??
-          await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.low,
-              timeLimit: Duration(seconds: 10),
-            ),
-          );
+      // Di Flutter Web, getLastKnownPosition() melempar UnsupportedError -> lewati pada Web
+      Position? pos;
+      if (!kIsWeb) {
+        try {
+          pos = await Geolocator.getLastKnownPosition();
+        } catch (_) {
+          pos = null;
+        }
+      }
+      pos ??= await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
       userLocation = LatLng(pos.latitude, pos.longitude); // Simpan koordinat user
       usingGps = true;
       locationDenied = false;
@@ -209,26 +224,57 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
     notifyListeners();
   }
 
+  /// Kriteria pencocokan bersama untuk daftar hasil dan pratinjau tombol Filter.
+  bool _matchesFilter(
+    Listing item, {
+    required String queryText,
+    required String category,
+    required int priceCeiling,
+    required bool onlyFree,
+  }) {
+    if (!item.isAvailable) return false; // Sembunyikan listing habis / nonaktif / diturunkan
+    final q = queryText.trim().toLowerCase();
+    final matchText = q.isEmpty ||
+        item.name.toLowerCase().contains(q) ||
+        item.store.toLowerCase().contains(q) ||
+        item.description.toLowerCase().contains(q);
+    final matchCategory =
+        category == 'Semua' || item.category.toLowerCase() == category.toLowerCase();
+    final matchPrice = priceCeiling >= maxPriceLimit || item.price <= priceCeiling;
+    final matchFree = !onlyFree || item.isDonation;
+    return matchText && matchCategory && matchPrice && matchFree;
+  }
+
+  /// Hitung jumlah listing yang cocok untuk pratinjau tombol "Tampilkan X makanan" di Filter sheet.
+  int countMatching({
+    required String category,
+    required int priceCeiling,
+    required bool onlyFree,
+  }) {
+    final all = data ?? const <Listing>[];
+    return all
+        .where((item) => _matchesFilter(
+              item,
+              queryText: query,
+              category: category,
+              priceCeiling: priceCeiling,
+              onlyFree: onlyFree,
+            ))
+        .length;
+  }
+
   /// Saring dan urutkan listing di sisi klien sesuai kata kunci, kategori, harga, dan donasi.
   List<Listing> get filteredListings {
     final all = data ?? const <Listing>[];
-    final q = query.trim().toLowerCase(); // Normalisasi kata kunci agar tidak peka huruf besar
-
-    final result = all.where((item) {
-      // Cocokkan kata kunci pada nama makanan, nama toko, atau deskripsi
-      final matchText = q.isEmpty ||
-          item.name.toLowerCase().contains(q) ||
-          item.store.toLowerCase().contains(q) ||
-          item.description.toLowerCase().contains(q);
-      // Cocokkan kategori (atau tampilkan semua)
-      final matchCategory =
-          selectedCategory == 'Semua' || item.category.toLowerCase() == selectedCategory.toLowerCase();
-      // Cek batas harga maksimal dari slider
-      final matchPrice = maxPrice >= maxPriceLimit || item.price <= maxPrice;
-      // Jika filter donasi aktif, hanya tampilkan makanan gratis (Rp0)
-      final matchFree = !freeOnly || item.isDonation;
-      return matchText && matchCategory && matchPrice && matchFree;
-    }).toList();
+    final result = all
+        .where((item) => _matchesFilter(
+              item,
+              queryText: query,
+              category: selectedCategory,
+              priceCeiling: maxPrice,
+              onlyFree: freeOnly,
+            ))
+        .toList();
 
     // Urutkan hasil sesuai pilihan pengguna
     switch (sortBy) {
@@ -262,26 +308,31 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
       groups.putIfAbsent(key, () => []).add(item);
     }
 
+    const distance = Distance();
     final pins = <StoreMapPin>[];
     for (final entries in groups.values) {
       // Urutkan listing dalam satu toko agar batas ambil terdekat jadi prioritas utama
       entries.sort((a, b) => (a.pickupEnd ?? DateTime(2099)).compareTo(b.pickupEnd ?? DateTime(2099)));
       final first = entries.first;
-      var lat = first.latitude;
-      var lng = first.longitude;
+      final basePoint = LatLng(first.latitude, first.longitude);
+      var displayLat = first.latitude;
+      var displayLng = first.longitude;
 
-      // Jika dua toko berbeda punya titik persis sama (< 15 m), geser sedikit agar stiker tetap terbaca
-      final overlaps = pins.where((p) => const Distance()(p.point, LatLng(lat, lng)) < 15).length;
-      if (overlaps > 0) {
-        lat += overlaps * 0.00012;
-        lng += overlaps * 0.00012;
+      // Geser posisi marker terhadap semua pin yang sudah terpasang agar 3+ toko di titik sama tidak menumpuk
+      var step = 0;
+      while (step < 20 &&
+          pins.any((p) => distance(p.displayPoint, LatLng(displayLat, displayLng)) < 15)) {
+        step++;
+        displayLat = first.latitude + step * 0.00014;
+        displayLng = first.longitude + step * 0.00014;
       }
 
       pins.add(StoreMapPin(
         storeId: first.storeId,
         storeName: first.store,
         address: first.address,
-        point: LatLng(lat, lng),
+        point: basePoint,
+        displayPoint: LatLng(displayLat, displayLng),
         listings: entries,
       ));
     }
@@ -292,5 +343,9 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
 /// Buka rute menuju koordinat toko di OpenStreetMap lewat browser eksternal (`url_launcher`).
 Future<bool> openOsmDirections(double lat, double lng) async {
   final uri = Uri.parse('https://www.openstreetmap.org/directions?to=$lat,$lng');
-  return launchUrl(uri, mode: LaunchMode.externalApplication);
+  try {
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false;
+  }
 }
