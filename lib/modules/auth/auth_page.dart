@@ -348,8 +348,9 @@ class _AuthPageState extends State<AuthPage> {
                       onPressed: _submit,
                     ),
                     const SizedBox(height: AppSpace.md),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           _isRegister ? 'Sudah punya akun?' : 'Belum punya akun?',

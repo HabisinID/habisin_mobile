@@ -64,77 +64,18 @@ class _StorePageState extends State<StorePage> {
     required String description,
     required String actionLabel,
     required Future<void> Function(String confirmationName) onConfirm,
-  }) async {
-    final ctrl = TextEditingController();
-    String? dialogError;
-    var submitting = false;
-
-    await showDialog<void>(
+  }) {
+    return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final matches = ctrl.text == store.name;
-          return AlertDialog(
-            title: Text(title),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(description),
-                  const SizedBox(height: AppSpace.md),
-                  if (dialogError != null) ErrorBand(dialogError!),
-                  AppInput(
-                    label: 'Ketik "${store.name}" untuk konfirmasi',
-                    controller: ctrl,
-                    enabled: !submitting,
-                    onChanged: (_) => setDialogState(() => dialogError = null),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: submitting ? null : () => Navigator.pop(ctx),
-                child: const Text('Batal'),
-              ),
-              AppButton.destructive(
-                actionLabel,
-                loading: submitting,
-                onPressed: matches && !submitting
-                    ? () async {
-                        setDialogState(() {
-                          submitting = true;
-                          dialogError = null;
-                        });
-                        try {
-                          await onConfirm(ctrl.text);
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        } on ApiException catch (e) {
-                          if (ctx.mounted) {
-                            setDialogState(() {
-                              submitting = false;
-                              dialogError = e.message;
-                            });
-                          }
-                        } catch (_) {
-                          if (ctx.mounted) {
-                            setDialogState(() {
-                              submitting = false;
-                              dialogError = 'Operasi gagal. Coba lagi.';
-                            });
-                          }
-                        }
-                      }
-                    : null,
-              ),
-            ],
-          );
-        },
+      builder: (_) => _ConfirmStoreNameDialog(
+        storeName: store.name,
+        title: title,
+        description: description,
+        actionLabel: actionLabel,
+        onConfirm: onConfirm,
       ),
     );
-    ctrl.dispose();
   }
 
   Future<void> _closePermanently(PartnerStore store) async {
@@ -471,6 +412,98 @@ class _StorePageState extends State<StorePage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ConfirmStoreNameDialog extends StatefulWidget {
+  const _ConfirmStoreNameDialog({
+    required this.storeName,
+    required this.title,
+    required this.description,
+    required this.actionLabel,
+    required this.onConfirm,
+  });
+
+  final String storeName;
+  final String title;
+  final String description;
+  final String actionLabel;
+  final Future<void> Function(String confirmationName) onConfirm;
+
+  @override
+  State<_ConfirmStoreNameDialog> createState() => _ConfirmStoreNameDialogState();
+}
+
+class _ConfirmStoreNameDialogState extends State<_ConfirmStoreNameDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirm(_ctrl.text);
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = 'Operasi gagal. Coba lagi.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _ctrl.text == widget.storeName;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.description),
+            const SizedBox(height: AppSpace.md),
+            if (_error != null) ErrorBand(_error!),
+            AppInput(
+              label: 'Ketik "${widget.storeName}" untuk konfirmasi',
+              controller: _ctrl,
+              enabled: !_submitting,
+              onChanged: (_) => setState(() => _error = null),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        AppButton.destructive(
+          widget.actionLabel,
+          loading: _submitting,
+          onPressed: matches && !_submitting ? _submit : null,
+        ),
+      ],
     );
   }
 }
