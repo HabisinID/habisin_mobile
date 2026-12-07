@@ -136,6 +136,26 @@ class _CatalogPageState extends State<CatalogPage> {
             ),
             const Divider(height: 1),
 
+            // Jika refresh gagal sementara daftar cache masih tampil, beri tahu user + tombol Coba lagi
+            if (store.error != null && listings.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ErrorBand(store.error!.message),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: store.load,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Coba lagi'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
             // Area konten utama: loading, error, kosong (1e), atau daftar/grid responsif
             Expanded(child: _buildBody(context, store, listings)),
           ],

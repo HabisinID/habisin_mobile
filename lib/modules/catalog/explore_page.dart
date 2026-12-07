@@ -51,20 +51,19 @@ class _ExplorePageState extends State<ExplorePage> {
     super.dispose();
   }
 
-<<<<<<< HEAD
   /// Buka halaman Detail Produk (2a–2f) dari Peta maupun Daftar.
   void _openListingDetail(Listing item) {
     Navigator.push<void>(
       context,
       MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
     );
-=======
+  }
+
   /// Batalkan timer debounce yang tertunda, bersihkan kolom cari, dan reset query di store.
   void _clearSearch() {
     _debounce?.cancel();
     _searchController.clear();
     context.read<CatalogStore>().setQuery('');
->>>>>>> feat/module-4-map-store
   }
 
   /// Tunda pembaruan pencarian 300ms agar tidak memfilter di setiap ketukan huruf.
@@ -221,19 +220,25 @@ class _ExplorePageState extends State<ExplorePage> {
                     ),
                     const SizedBox(height: 18),
 
-                    // 4. Urutkan
+                    // 4. Urutkan (maksimal 1 dari 3, bisa di-unselect & aman untuk 'discount_desc')
                     Text('Urutkan', style: t.titleSmall),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<String>(
+                        emptySelectionAllowed: true,
+                        multiSelectionEnabled: false,
                         segments: const [
                           ButtonSegment(value: 'nearest', label: Text('Terdekat')),
                           ButtonSegment(value: 'urgent', label: Text('Batas ambil')),
                           ButtonSegment(value: 'price_asc', label: Text('Termurah')),
                         ],
-                        selected: {tempSort},
-                        onSelectionChanged: (s) => setSheetState(() => tempSort = s.first),
+                        selected: {'nearest', 'urgent', 'price_asc'}.contains(tempSort)
+                            ? {tempSort}
+                            : const <String>{},
+                        onSelectionChanged: (s) => setSheetState(
+                          () => tempSort = s.isEmpty ? 'default' : s.first,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
