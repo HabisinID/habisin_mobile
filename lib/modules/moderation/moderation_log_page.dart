@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
+import '../../core/widgets/components.dart';
 import 'moderation_api.dart';
 
 class ModerationLogPage extends StatefulWidget {
@@ -18,6 +20,18 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   bool _isSubmitting = false;
   String? _error;
   int _nextId = 3;
+  String _query = '';
+  final _searchController = TextEditingController();
+  String _actionFilter = 'all';
+  int _days = 0;
+  bool _newestFirst = true;
+
+  static const _actions = [
+    'APPROVE_PARTNER',
+    'REJECT_PARTNER',
+    'TAKEDOWN_LISTING',
+    'RESTORE_LISTING',
+  ];
 
   final List<Map<String, dynamic>> logs = [
     {
@@ -38,9 +52,10 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     },
   ];
 
-  // ambil data dari backend Django, melihat variabel _useDummy
   Future<void> fetchLogs() async {
-    if (_useDummy) return;
+    if (_useDummy || _isLoading) {
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -58,14 +73,18 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
 
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
       setState(() {
         logs.clear();
         logs.addAll(items);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
       setState(() {
         _error = e.toString();
@@ -82,20 +101,22 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   String actionLabel(String action) {
     switch (action) {
       case 'APPROVE_PARTNER':
-        return 'Persetujuan Mitra';
+        return 'Setujui';
       case 'REJECT_PARTNER':
-        return 'Penolakan Mitra';
+        return 'Tolak';
       case 'TAKEDOWN_LISTING':
-        return 'Take-down Listing';
+        return 'Turunkan';
       case 'RESTORE_LISTING':
-        return 'Restore Listing';
+        return 'Pulihkan';
       default:
         return action;
     }
   }
 
   Future<void> showLogForm({int? index}) async {
-    if (_isSubmitting) return;
+    if (_isSubmitting) {
+      return;
+    }
     final formKey = GlobalKey<FormState>();
 
     final existingLog = index == null ? null : logs[index];
@@ -105,106 +126,132 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     String targetName = existingLog?['target_name'] ?? '';
     String reason = existingLog?['reason'] ?? '';
 
-    final result = await showDialog<Map<String, dynamic>>(
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(index == null ? 'Tambah Log' : 'Edit Log'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: actionType,
-                    decoration: const InputDecoration(
-                      labelText: 'Jenis tindakan',
-                      border: OutlineInputBorder(),
-                    ),
-                    isExpanded: true,
-                    items: [
-                      for (final action in {
-                        'APPROVE_PARTNER',
-                        'REJECT_PARTNER',
-                        'TAKEDOWN_LISTING',
-                        'RESTORE_LISTING',
-                        actionType,
-                      })
-                        DropdownMenuItem(
-                          value: action,
-                          child: Text(actionLabel(action)),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        actionType = value;
-                      }
-                    },
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (sheetContext) {
+        final t = Theme.of(sheetContext).textTheme;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.sm,
+            AppSpace.lg,
+            AppSpace.xl + MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  index == null ? 'Tambah catatan' : 'Sunting catatan',
+                  style: t.headlineSmall,
+                ),
+                const SizedBox(height: AppSpace.sm),
+                Text(
+                  index == null ? 'Catat keputusan moderasi di luar aplikasi.' : 'Perubahan catatan tidak mengubah status mitra atau listing.',
+                  style: t.bodyMedium,
+                ),
+                const SizedBox(height: AppSpace.xl),
+                DropdownButtonFormField<String>(
+                  initialValue: actionType,
+                  decoration: const InputDecoration(
+                    labelText: 'Jenis tindakan',
                   ),
-
-                  const SizedBox(height: 16),
-
-                  TextFormField(
-                    initialValue: targetName,
-                    maxLength: 255,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama target',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (value) => targetName = value,
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Nama target wajib diisi';
-                      }
-                      return null;
-                    },
+                  isExpanded: true,
+                  items: [
+                    for (final action in {..._actions, actionType})
+                      DropdownMenuItem(
+                        value: action,
+                        child: Text(actionLabel(action)),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      actionType = value;
+                    }
+                  },
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Text('Nama target', style: t.labelMedium),
+                const SizedBox(height: AppSpace.xs),
+                TextFormField(
+                  initialValue: targetName,
+                  maxLength: 255,
+                  decoration: const InputDecoration(
+                    hintText: 'Nama mitra atau listing',
                   ),
-
-                  const SizedBox(height: 16),
-
-                  TextFormField(
-                    initialValue: reason,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Alasan moderasi',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (value) => reason = value,
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Alasan moderasi wajib diisi';
-                      }
-                      return null;
-                    },
+                  onChanged: (value) => targetName = value,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Nama target wajib diisi';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: AppSpace.md),
+                Text('Alasan moderasi', style: t.labelMedium),
+                const SizedBox(height: AppSpace.xs),
+                TextFormField(
+                  initialValue: reason,
+                  maxLines: 4,
+                  maxLength: 300,
+                  decoration: const InputDecoration(
+                    hintText: 'Tuliskan alasan moderasi',
+                    helperText: 'Minimal 20 karakter',
                   ),
-                ],
-              ),
+                  onChanged: (value) => reason = value,
+                  validator: (value) {
+                    final length = (value ?? '').trim().characters.length;
+                    if (length < 20) {
+                      return 'Alasan minimal 20 karakter';
+                    }
+                    if (length > 300) {
+                      return 'Alasan maksimal 300 karakter';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton.secondary(
+                        'Batal',
+                        onPressed: () => Navigator.pop(sheetContext),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    Expanded(
+                      child: AppButton(
+                        'Simpan',
+                        onPressed: () {
+                          if (!formKey.currentState!.validate()) {
+                            return;
+                          }
+                          Navigator.pop(sheetContext, {
+                            'action_type': actionType,
+                            'target_name': targetName.trim(),
+                            'reason': reason.trim(),
+                          });
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-
-                Navigator.pop(dialogContext, {
-                  'action_type': actionType,
-                  'target_name': targetName.trim(),
-                  'reason': reason.trim(),
-                });
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
         );
       },
     );
 
-    if (!mounted || result == null || _isSubmitting) return;
+    if (!mounted || result == null || _isSubmitting) {
+      return;
+    }
 
     if (_useDummy) {
       setState(() {
@@ -219,6 +266,10 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
           logs[index].addAll(result);
         }
       });
+      showMessage(
+        context,
+        index == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
+      );
       return;
     }
 
@@ -235,14 +286,21 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
         await _api.updateLog(id, result);
       }
 
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
+      showMessage(
+        context,
+        index == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
+      );
       await fetchLogs();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      showMessage(context, e.toString());
     } finally {
       if (mounted) {
         setState(() {
@@ -253,35 +311,58 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   }
 
   Future<void> deleteLog(int index) async {
-    if (_isSubmitting) return;
+    if (_isSubmitting) {
+      return;
+    }
+    String confirmation = '';
     final result = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Hapus Log'),
-          content: const Text(
-            'Apakah kamu yakin ingin menghapus catatan moderasi ini?',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Hapus catatan ini?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Catatan untuk ${logs[index]['target_name']} akan dihapus. Status mitra atau listing tidak berubah. Tindakan ini tidak dapat dibatalkan.',
+                ),
+                const SizedBox(height: AppSpace.lg),
+                AppInput(
+                  label: 'Ketik HAPUS untuk konfirmasi',
+                  hint: 'HAPUS',
+                  onChanged: (value) =>
+                      setDialogState(() => confirmation = value),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Batal'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Hapus'),
+            AppButton.destructive(
+              'Hapus catatan',
+              onPressed: confirmation == 'HAPUS'
+                  ? () => Navigator.pop(dialogContext, true)
+                  : null,
             ),
           ],
-        );
-      },
+        ),
+      ),
     );
 
-    if (!mounted || result != true || _isSubmitting) return;
+    if (!mounted || result != true || _isSubmitting) {
+      return;
+    }
 
     if (_useDummy) {
       setState(() {
         logs.removeAt(index);
       });
+      showMessage(context, 'Catatan dihapus');
       return;
     }
 
@@ -294,14 +375,18 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
 
       await _api.deleteLog(id);
 
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
+      showMessage(context, 'Catatan dihapus');
       await fetchLogs();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      showMessage(context, e.toString());
     } finally {
       if (mounted) {
         setState(() {
@@ -318,101 +403,327 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
-    if (_error != null) {
-      return Center(
+  DateTime? _date(Map<String, dynamic> log) =>
+      DateTime.tryParse('${log['created_at'] ?? ''}')?.toLocal();
+
+  String _dateLabel(Map<String, dynamic> log) {
+    final date = _date(log);
+    if (date == null) {
+      return 'Waktu tidak tersedia';
+    }
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    return '${date.day} ${months[date.month - 1]} ${date.year} · $hour.$minute';
+  }
+
+  List<int> get _visibleIndices {
+    final query = _query.trim().toLowerCase();
+    final cutoff = DateTime.now().subtract(Duration(days: _days));
+    final indices = <int>[];
+    for (var i = 0; i < logs.length; i++) {
+      final log = logs[i];
+      final date = _date(log);
+      final matchesQuery = [
+        'target_name',
+        'admin_username',
+        'reason',
+      ].any((key) => '${log[key] ?? ''}'.toLowerCase().contains(query));
+      if (matchesQuery &&
+          (_actionFilter == 'all' || log['action_type'] == _actionFilter) &&
+          (_days == 0 || (date != null && !date.isBefore(cutoff)))) {
+        indices.add(i);
+      }
+    }
+    indices.sort((a, b) {
+      final first = _date(logs[a]);
+      final second = _date(logs[b]);
+      if (first == null && second == null) {
+        return a.compareTo(b);
+      }
+      if (first == null) {
+        return 1;
+      }
+      if (second == null) {
+        return -1;
+      }
+      final order = first.compareTo(second);
+      return _newestFirst ? -order : order;
+    });
+    return indices;
+  }
+
+  Widget _actionBadge(String action) {
+    final c = AppColors.of(context);
+    final (bg, fg) = switch (action) {
+      'APPROVE_PARTNER' => (c.primaryTint, c.success),
+      'REJECT_PARTNER' => (c.errorTint, c.error),
+      'TAKEDOWN_LISTING' => (c.errorTint, c.error),
+      'RESTORE_LISTING' => (c.primaryTint, c.primary),
+      _ => (c.surface2, c.textMuted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.sm,
+        vertical: AppSpace.xs,
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Text(
+        actionLabel(action),
+        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Widget _logCard(int index) {
+    final c = AppColors.of(context);
+    final t = Theme.of(context).textTheme;
+    final log = logs[index];
+    final action = '${log['action_type'] ?? ''}';
+    final admin = '${log['admin_username'] ?? 'Admin tidak tersedia'}';
+    final initials = admin.trim().isEmpty
+        ? '?'
+        : admin.trim().characters.take(2).join().toUpperCase();
+    final type = switch (action) {
+      'APPROVE_PARTNER' || 'REJECT_PARTNER' => 'Mitra',
+      'TAKEDOWN_LISTING' || 'RESTORE_LISTING' => 'Listing',
+      _ => 'Moderasi',
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.lg),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_error!),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _isSubmitting ? null : fetchLogs,
-              child: const Text('Coba lagi'),
+            Row(
+              children: [
+                Flexible(child: _actionBadge(action)),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    _dateLabel(log),
+                    textAlign: TextAlign.end,
+                    style: t.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              '${log['target_name'] ?? 'Target tidak tersedia'}',
+              style: t.titleMedium,
+            ),
+            Text(type, style: t.bodySmall),
+            const SizedBox(height: AppSpace.sm),
+            Text('${log['reason'] ?? ''}', style: t.bodyMedium),
+            const SizedBox(height: AppSpace.md),
+            const Divider(),
+            const SizedBox(height: AppSpace.xs),
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 16,
+                  backgroundColor: c.primaryTint,
+                  child: Text(
+                    initials,
+                    style: t.labelSmall?.copyWith(color: c.primary),
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(child: Text(admin, style: t.bodySmall)),
+                IconButton(
+                  tooltip: 'Sunting catatan',
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => showLogForm(index: index),
+                  icon: Icon(Icons.edit_outlined, color: c.primary),
+                ),
+                IconButton(
+                  tooltip: 'Hapus catatan',
+                  onPressed: _isSubmitting ? null : () => deleteLog(index),
+                  icon: Icon(Icons.delete_outline, color: c.error),
+                ),
+              ],
             ),
           ],
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _isSubmitting ? null : () => showLogForm(),
-              icon: const Icon(Icons.add),
-              label: const Text('Tambah Log'),
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const StateView.loading();
+    }
+    if (_error != null) {
+      return StateView.error(message: _error, onAction: fetchLogs);
+    }
+    final t = Theme.of(context).textTheme;
+    final c = AppColors.of(context);
+    final indices = _visibleIndices;
+    return RefreshIndicator(
+      onRefresh: fetchLogs,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(AppSpace.lg),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1000),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Log moderasi', style: t.headlineSmall),
+                      ),
+                      IconButton(
+                        tooltip: 'Muat ulang',
+                        onPressed: _isSubmitting ? null : fetchLogs,
+                        icon: const Icon(Icons.refresh),
+                      ),
+                      AppButton(
+                        'Catatan',
+                        icon: Icons.add,
+                        onPressed: _isSubmitting ? null : () => showLogForm(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  Text(
+                    _useDummy
+                        ? 'Data demo moderasi. Tambah catatan manual untuk keputusan di luar aplikasi.'
+                        : 'Tindakan moderasi tercatat otomatis oleh backend. Tambah catatan manual untuk keputusan di luar aplikasi.',
+                    style: t.bodyMedium?.copyWith(color: c.textMuted),
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Cari target, admin, atau alasan…',
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  Wrap(
+                    spacing: AppSpace.sm,
+                    runSpacing: AppSpace.xs,
+                    children: [
+                      AppChip(
+                        'Semua',
+                        selected: _actionFilter == 'all',
+                        onSelected: (_) =>
+                            setState(() => _actionFilter = 'all'),
+                      ),
+                      for (final action in _actions)
+                        AppChip(
+                          actionLabel(action),
+                          selected: _actionFilter == action,
+                          onSelected: (_) =>
+                              setState(() => _actionFilter = action),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  Wrap(
+                    spacing: AppSpace.lg,
+                    runSpacing: AppSpace.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      DropdownButton<bool>(
+                        value: _newestFirst,
+                        items: const [
+                          DropdownMenuItem(
+                            value: true,
+                            child: Text('Terbaru dulu'),
+                          ),
+                          DropdownMenuItem(
+                            value: false,
+                            child: Text('Terlama dulu'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _newestFirst = value);
+                          }
+                        },
+                      ),
+                      DropdownButton<int>(
+                        value: _days,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 0,
+                            child: Text('Semua waktu'),
+                          ),
+                          DropdownMenuItem(
+                            value: 7,
+                            child: Text('7 hari terakhir'),
+                          ),
+                          DropdownMenuItem(
+                            value: 30,
+                            child: Text('30 hari terakhir'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _days = value);
+                          }
+                        },
+                      ),
+                      Text(
+                        '${indices.length} dari ${logs.length} catatan${_useDummy ? ' · Data demo' : ''}',
+                        style: t.bodySmall,
+                      ),
+                    ],
+                  ),
+                  if (_isSubmitting) const LinearProgressIndicator(),
+                  const SizedBox(height: AppSpace.md),
+                  if (indices.isEmpty)
+                    SizedBox(
+                      height: 240,
+                      child: StateView(
+                        icon: Icons.history,
+                        title: logs.isEmpty
+                            ? 'Belum ada catatan moderasi'
+                            : 'Tidak ada catatan yang cocok',
+                        message: logs.isEmpty
+                            ? 'Tambahkan catatan untuk memulai.'
+                            : 'Coba ubah pencarian atau filter.',
+                      ),
+                    )
+                  else
+                    for (final index in indices) _logCard(index),
+                ],
+              ),
             ),
           ),
-        ),
-
-        Expanded(
-          child: logs.isEmpty
-              ? const Center(child: Text('Belum ada catatan moderasi'))
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: logs.length,
-                  itemBuilder: (context, index) {
-                    final log = logs[index];
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              actionLabel(log['action_type']),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-
-                            const SizedBox(height: 8),
-
-                            Text('Target: ${log['target_name']}'),
-                            Text('Admin: ${log['admin_username']}'),
-                            Text('Alasan: ${log['reason']}'),
-                            Text('Waktu: ${log['created_at']}'),
-
-                            const SizedBox(height: 12),
-
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Edit',
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () => showLogForm(index: index),
-                                  icon: const Icon(Icons.edit),
-                                ),
-                                IconButton(
-                                  tooltip: 'Hapus',
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () => deleteLog(index),
-                                  icon: const Icon(Icons.delete_outline),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
