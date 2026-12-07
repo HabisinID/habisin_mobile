@@ -207,9 +207,9 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
         ),
       ),
       if (paid) ...[const Divider(height: AppSpace.xxl), _cancelSection(context, o, now)],
-      if (o.status == OrderStatus.pickedUp) ...[
+      if (paid || o.status == OrderStatus.pickedUp) ...[
         const Divider(height: AppSpace.xxl),
-        Text('Bagaimana makanannya?', style: t.titleLarge),
+        Text(o.status == OrderStatus.pickedUp ? 'Bagaimana makanannya?' : 'Ada masalah dengan pesanan? ', style: t.titleLarge),
         const SizedBox(height: AppSpace.sm),
         AppButton('Ulas / laporkan masalah', expand: true, onPressed: () => Navigator.push<void>(
           context, MaterialPageRoute(builder: (_) => ReviewPage(reservationId: o.id)),
