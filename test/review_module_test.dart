@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
+import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/modules/review/review_api.dart';
 import 'package:habisin_mobile/modules/review/review_page.dart';
 
@@ -97,7 +98,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: ReviewPage(reservationId: 34)),
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const ReviewPage(reservationId: 34),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Enak sekali');
@@ -116,12 +120,18 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: ReviewPage(reservationId: 34)),
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const ReviewPage(reservationId: 34),
+      ),
     );
     await tester.pumpAndSettle();
     final fields = find.byType(TextField);
     await tester.enterText(fields.last, 'Kurang');
-    await tester.tap(find.text('Kirim komplain'));
+    final submit = find.text('Kirim komplain');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
     await tester.pump();
     expect(find.text('Jelaskan masalah minimal 10 karakter.'), findsOneWidget);
     expect(
