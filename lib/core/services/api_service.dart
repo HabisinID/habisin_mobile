@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../modules/catalog/models/listing.dart';
 import '../../modules/catalog/models/store_detail.dart';
@@ -27,10 +29,12 @@ class ApiService {
   static final ApiService instance = ApiService._();
 
   static const String baseUrl = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/api';
+  static const String _sessionPrefsKey = 'habisin-session-cookies';
 
   // Cookie jar sederhana untuk menyimpan sesi dan CSRF token
   final Map<String, String> _cookies = {};
   String? _csrfToken;
+  bool _sessionRestored = false;
 
   /// Ambil cookie format Header: `csrftoken=...; sessionid=...`
   String get _cookieHeader {
@@ -38,34 +42,91 @@ class ApiService {
     return _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
   }
 
-  /// Simpan cookies dari response header `set-cookie`
-  void _updateCookies(http.Response response) {
-    final rawCookie = response.headers['set-cookie'];
-    if (rawCookie != null) {
-      final parts = rawCookie.split(',');
-      for (final part in parts) {
-        final pair = part.split(';')[0].trim();
-        final eq = pair.indexOf('=');
-        if (eq > 0) {
-          final name = pair.substring(0, eq).trim();
-          final val = pair.substring(eq + 1).trim();
-          _cookies[name] = val;
-          if (name == 'csrftoken') {
-            _csrfToken = val;
+  /// Muat cookie sesi tersimpan dari SharedPreferences (untuk login persisten di mobile).
+  Future<void> restoreSession() async {
+    if (kIsWeb || _sessionRestored) return;
+    _sessionRestored = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_sessionPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        for (final entry in decoded.entries) {
+          final k = entry.key.toString();
+          final v = entry.value.toString();
+          if (v.isNotEmpty) {
+            _cookies[k] = v;
+            if (k == 'csrftoken') _csrfToken = v;
           }
         }
       }
+    } catch (_) {
+      // Abaikan jika SharedPreferences belum tersedia (mis. unit test tanpa mock prefs).
+    }
+  }
+
+  Future<void> _persistCookies() async {
+    if (kIsWeb) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_cookies.isEmpty) {
+        await prefs.remove(_sessionPrefsKey);
+      } else {
+        await prefs.setString(_sessionPrefsKey, jsonEncode(_cookies));
+      }
+    } catch (_) {
+      // Abaikan jika SharedPreferences belum tersedia.
+    }
+  }
+
+  /// Hapus cookie sesi & CSRF token lokal saat logout atau hapus akun.
+  Future<void> clearSession() async {
+    _cookies.clear();
+    _csrfToken = null;
+    await _persistCookies();
+    _sessionRestored = false;
+  }
+
+  /// Simpan cookies dari response header `set-cookie`
+  void _updateCookies(http.Response response) {
+    final rawCookie = response.headers['set-cookie'];
+    if (rawCookie == null || rawCookie.isEmpty) return;
+    // Pisahkan hanya pada awal cookie baru (name=value) agar koma pada Expires=... tidak memecah header.
+    final parts = rawCookie.split(RegExp(r',(?=\s*[^;=,\s]+=)'));
+    var changed = false;
+    for (final part in parts) {
+      final segments = part.split(';');
+      final pair = segments[0].trim();
+      final eq = pair.indexOf('=');
+      if (eq <= 0) continue;
+      final name = pair.substring(0, eq).trim();
+      final val = pair.substring(eq + 1).trim();
+      final expired = val.isEmpty ||
+          val == '""' ||
+          segments.skip(1).any((s) => s.trim().toLowerCase() == 'max-age=0');
+      if (expired) {
+        if (_cookies.remove(name) != null) changed = true;
+        if (name == 'csrftoken') _csrfToken = null;
+      } else {
+        if (_cookies[name] != val) changed = true;
+        _cookies[name] = val;
+        if (name == 'csrftoken') _csrfToken = val;
+      }
+    }
+    if (changed) {
+      unawaited(_persistCookies());
     }
   }
 
   /// Handshake CSRF token dari backend
-  Future<String> ensureCsrfToken() async {
-    if (_csrfToken != null && _csrfToken!.isNotEmpty) {
+  Future<String> ensureCsrfToken({bool forceRefresh = false}) async {
+    if (!forceRefresh && _csrfToken != null && _csrfToken!.isNotEmpty) {
       return _csrfToken!;
     }
     try {
       final uri = Uri.parse('$baseUrl/auth/csrf');
-      final res = await http.get(uri);
+      final res = await client.get(uri, headers: _buildHeaders(isJson: false));
       _updateCookies(res);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
