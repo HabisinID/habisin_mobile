@@ -31,10 +31,11 @@ Future<void> _openAndBack(WidgetTester tester, Finder opener, String title) asyn
 }
 
 void main() {
-  setUp(() {
+  setUp(() async {
     currentRole.value = Role.pembeli;
     themeMode.value = ThemeMode.light;
     SharedPreferences.setMockInitialValues({});
+    await ApiService.instance.clearSession();
     ApiService.instance.client = MockClient((_) async => http.Response('{"detail":"x"}', 403));
   });
 
@@ -45,7 +46,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Katalog & Pencarian'), findsOneWidget);
 
-    await _visitTabs(tester, {'Pesanan': 'Pesanan saya', 'Akun': 'POST /api/auth/login'});
+    await _visitTabs(tester, {'Pesanan': 'Pesanan saya', 'Akun': 'Masuk ke HABISIN'});
     await _openAndBack(tester, find.text('Ulasan & Komplain saya'), 'Ulasan & Komplain');
   });
 
@@ -57,7 +58,7 @@ void main() {
       'Verifikasi': 'Verifikasi kode',
       'Pesanan': 'Pesanan masuk',
       'Dasbor': 'Dasbor Statistik',
-      'Akun': 'POST /api/auth/login',
+      'Akun': 'Masuk ke HABISIN',
     });
     await _openAndBack(tester, find.text('Profil Toko'), 'Profil Toko');
   });
@@ -111,16 +112,31 @@ void main() {
     expect(bg(), AppColors.dark.bg);
   });
 
-  testWidgets('ganti peran dari tab Akun mengganti bottom navigation', (tester) async {
+  testWidgets('login sebagai mitra mengganti bottom navigation', (tester) async {
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/api/auth/csrf')) {
+        return http.Response('{"csrfToken":"tok123"}', 200);
+      }
+      if (req.url.path.endsWith('/api/auth/login')) {
+        return http.Response(
+          '{"id":2,"username":"mitra1","name":"Toko Mitra","email":"mitra@habisin.id","role":"partner","profile_picture":null}',
+          200,
+        );
+      }
+      return http.Response('{"detail":"x"}', 403);
+    });
     await tester.pumpWidget(const HabisinApp());
     await tester.tap(_tab('Akun'));
     await tester.pumpAndSettle();
-    final mitra = find.text('Mitra');
-    await tester.scrollUntilVisible(mitra, 100, scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(mitra);
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
-    await tester.tap(mitra);
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'mitra1');
+    await tester.enterText(fields.at(1), 'rahasia123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
+
     expect(_tab('Dasbor'), findsOneWidget);
     expect(_tab('Jelajahi'), findsNothing);
   });
