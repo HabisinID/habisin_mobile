@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,15 +12,40 @@ import 'catalog_store.dart';
 import 'models/listing.dart';
 
 /// Halaman Detail Produk Makanan Surplus (Modul 5, design.pen v8tPfY 2a–2f).
-/// Menampilkan foto 4:3, harga & penghematan, countdown ambil, info kebersihan,
+/// Menampilkan foto 4:3, harga & penghematan, countdown ambil live, info kebersihan jujur,
 /// alamat + rute OSM, link ke halaman toko, dan sticky CTA pemesanan (Modul 7).
-class ListingDetailPage extends StatelessWidget {
+class ListingDetailPage extends StatefulWidget {
   const ListingDetailPage({super.key, required this.listing});
 
   final Listing listing;
 
+  @override
+  State<ListingDetailPage> createState() => _ListingDetailPageState();
+}
+
+class _ListingDetailPageState extends State<ListingDetailPage> {
+  Timer? _clockTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Perbarui countdown & status urgensi (< 30 menit) berkala selama halaman terbuka
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Ambil snapshot listing terbaru dari CatalogStore bila sudah dimuat ulang setelah memesan.
+  Listing _currentListing(CatalogStore store) => store.byId(widget.listing.id) ?? widget.listing;
+
   /// Buka halaman profil toko publik dari halaman detail produk.
-  void _openStore(BuildContext context) {
+  void _openStore(BuildContext context, Listing listing) {
     if (listing.storeId <= 0) {
       showMessage(context, 'Profil toko belum tersedia untuk makanan ini.');
       return;
@@ -32,17 +59,18 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Buka halaman ringkasan pesanan (Modul 7), lalu segarkan stok saat kembali.
-  void _openOrder(BuildContext context) {
+  void _openOrder(BuildContext context, Listing listing) {
+    final store = context.read<CatalogStore>();
     Navigator.push<void>(
       context,
       MaterialPageRoute(builder: (_) => OrderSummaryPage.create(listing)),
     ).then((_) {
-      if (context.mounted) context.read<CatalogStore>().load();
+      if (mounted) store.load();
     });
   }
 
   /// Buka rute menuju toko di OpenStreetMap lewat browser eksternal.
-  Future<void> _openRoute(BuildContext context) async {
+  Future<void> _openRoute(BuildContext context, Listing listing) async {
     final opened = await openOsmDirections(listing.latitude, listing.longitude);
     if (!opened && context.mounted) {
       showMessage(context, 'Tidak bisa membuka aplikasi peta.');
@@ -53,13 +81,14 @@ class ListingDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     final store = context.watch<CatalogStore>();
+    final listing = _currentListing(store);
     final distanceText = store.distanceLabel(listing);
     final savingsAmount =
         listing.originalPrice > listing.price ? listing.originalPrice - listing.price : 0;
 
     return Scaffold(
       backgroundColor: c.bg,
-      bottomNavigationBar: _buildStickyCta(context),
+      bottomNavigationBar: _buildStickyCta(context, listing),
       body: LayoutBuilder(
         builder: (context, constraints) {
           // Layar lebar (>= 720px): 2 kolom (kiri foto + info utama, kanan ambil + kebersihan + lokasi)
@@ -69,20 +98,20 @@ class ListingDetailPage extends StatelessWidget {
               appBar: AppBar(title: Text(listing.name)),
               body: ResponsiveColumns(
                 left: [
-                  _buildHeroPhoto(context, showBackButton: false),
+                  _buildHeroPhoto(context, listing, showBackButton: false),
                   const SizedBox(height: AppSpace.lg),
-                  _buildTitleAndPrice(context, distanceText, savingsAmount),
+                  _buildTitleAndPrice(context, listing, distanceText, savingsAmount),
                   if (listing.description.isNotEmpty) ...[
                     const SizedBox(height: AppSpace.xl),
-                    _buildDescriptionSection(context),
+                    _buildDescriptionSection(context, listing),
                   ],
                 ],
                 right: [
-                  _buildPickupCard(context),
+                  _buildPickupCard(context, listing),
                   const SizedBox(height: AppSpace.lg),
-                  _buildHygieneSection(context),
+                  _buildHygieneSection(context, listing),
                   const SizedBox(height: AppSpace.lg),
-                  _buildLocationSection(context),
+                  _buildLocationSection(context, listing),
                 ],
                 rightWidth: 380,
               ),
@@ -94,23 +123,23 @@ class ListingDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeroPhoto(context, showBackButton: true),
+                _buildHeroPhoto(context, listing, showBackButton: true),
                 Padding(
                   padding: const EdgeInsets.all(AppSpace.lg),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildTitleAndPrice(context, distanceText, savingsAmount),
+                      _buildTitleAndPrice(context, listing, distanceText, savingsAmount),
                       const SizedBox(height: AppSpace.xl),
-                      _buildPickupCard(context),
+                      _buildPickupCard(context, listing),
                       if (listing.description.isNotEmpty) ...[
                         const SizedBox(height: AppSpace.xl),
-                        _buildDescriptionSection(context),
+                        _buildDescriptionSection(context, listing),
                       ],
                       const SizedBox(height: AppSpace.xl),
-                      _buildHygieneSection(context),
+                      _buildHygieneSection(context, listing),
                       const SizedBox(height: AppSpace.xl),
-                      _buildLocationSection(context),
+                      _buildLocationSection(context, listing),
                       const SizedBox(height: AppSpace.lg),
                     ],
                   ),
@@ -124,7 +153,7 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Foto produk 4:3 dengan tombol kembali lingkaran putih 44px dan stiker harga di kiri bawah (2a).
-  Widget _buildHeroPhoto(BuildContext context, {required bool showBackButton}) {
+  Widget _buildHeroPhoto(BuildContext context, Listing listing, {required bool showBackButton}) {
     final c = AppColors.of(context);
     final stickerKind = listing.isDonation
         ? StickerKind.free
@@ -179,7 +208,12 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Nama toko (bisa diklik ke StoreDetailPage), jarak, judul 24/800, dan blok harga + hemat.
-  Widget _buildTitleAndPrice(BuildContext context, String distanceText, int savingsAmount) {
+  Widget _buildTitleAndPrice(
+    BuildContext context,
+    Listing listing,
+    String distanceText,
+    int savingsAmount,
+  ) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
 
@@ -188,7 +222,7 @@ class ListingDetailPage extends StatelessWidget {
       children: [
         // Baris toko + jarak (klik untuk membuka halaman profil toko 16a)
         InkWell(
-          onTap: () => _openStore(context),
+          onTap: () => _openStore(context, listing),
           borderRadius: BorderRadius.circular(AppRadius.sm),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
@@ -250,7 +284,7 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Kartu batas waktu pengambilan + Countdown + sisa porsi (berubah oranye saat < 30 menit, 2d).
-  Widget _buildPickupCard(BuildContext context) {
+  Widget _buildPickupCard(BuildContext context, Listing listing) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final urgent = listing.isUrgent;
@@ -296,7 +330,7 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Seksi deskripsi makanan ("Tentang makanan ini").
-  Widget _buildDescriptionSection(BuildContext context) {
+  Widget _buildDescriptionSection(BuildContext context, Listing listing) {
     final t = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -308,18 +342,18 @@ class ListingDetailPage extends StatelessWidget {
     );
   }
 
-  /// Seksi "Kebersihan & penyimpanan" (4 baris ikon sesuai design.pen 2a).
-  Widget _buildHygieneSection(BuildContext context) {
+  /// Seksi "Kebersihan & penyimpanan" (4 baris ikon jujur — data kosong ditulis Belum diinformasikan).
+  Widget _buildHygieneSection(BuildContext context, Listing listing) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
 
     final preparedLabel = listing.preparedAt != null
         ? '${relativeDay(listing.preparedAt!)} ${clock(listing.preparedAt!)} WIB'
-        : 'Disiapkan hari ini';
+        : 'Waktu persiapan belum diinformasikan';
     final packagingLabel =
-        listing.packaging.isNotEmpty ? listing.packaging : 'Kemasan tertutup dari toko';
+        listing.packaging.isNotEmpty ? listing.packaging : 'Belum diinformasikan';
     final storageLabel =
-        listing.storageNotes.isNotEmpty ? listing.storageNotes : 'Disimpan di etalase tertutup';
+        listing.storageNotes.isNotEmpty ? listing.storageNotes : 'Belum diinformasikan';
     final allergenLabel =
         listing.allergens.isNotEmpty ? listing.allergens : 'Tidak ada catatan alergen khusus';
 
@@ -354,7 +388,7 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Seksi tempat pengambilan + tombol "Buka rute di OpenStreetMap".
-  Widget _buildLocationSection(BuildContext context) {
+  Widget _buildLocationSection(BuildContext context, Listing listing) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final hasCoords = listing.latitude != 0.0 || listing.longitude != 0.0;
@@ -385,7 +419,7 @@ class ListingDetailPage extends StatelessWidget {
             'Buka rute di OpenStreetMap',
             icon: Icons.directions_outlined,
             expand: true,
-            onPressed: hasCoords ? () => _openRoute(context) : null,
+            onPressed: hasCoords ? () => _openRoute(context, listing) : null,
           ),
         ],
       ),
@@ -393,7 +427,7 @@ class ListingDetailPage extends StatelessWidget {
   }
 
   /// Sticky CTA di bagian bawah layar (sesuai design.pen 2a/2b/2d).
-  Widget _buildStickyCta(BuildContext context) {
+  Widget _buildStickyCta(BuildContext context, Listing listing) {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
 
@@ -429,8 +463,10 @@ class ListingDetailPage extends StatelessWidget {
             AppButton(
               buttonLabel,
               expand: true,
-              icon: listing.isDonation ? Icons.volunteer_activism_outlined : Icons.shopping_bag_outlined,
-              onPressed: listing.isAvailable ? () => _openOrder(context) : null,
+              icon: listing.isDonation
+                  ? Icons.volunteer_activism_outlined
+                  : Icons.shopping_bag_outlined,
+              onPressed: listing.isAvailable ? () => _openOrder(context, listing) : null,
             ),
           ],
         ),

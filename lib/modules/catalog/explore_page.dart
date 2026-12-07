@@ -59,6 +59,13 @@ class _ExplorePageState extends State<ExplorePage> {
     );
   }
 
+  /// Batalkan timer debounce yang tertunda, bersihkan kolom cari, dan reset query di store.
+  void _clearSearch() {
+    _debounce?.cancel();
+    _searchController.clear();
+    context.read<CatalogStore>().setQuery('');
+  }
+
   /// Tunda pembaruan pencarian 300ms agar tidak memfilter di setiap ketukan huruf.
   void _onSearchChanged(String value) {
     _debounce?.cancel();
@@ -85,18 +92,12 @@ class _ExplorePageState extends State<ExplorePage> {
           final c = AppColors.of(ctx);
           final t = Theme.of(ctx).textTheme;
 
-          // Hitung perkiraan jumlah hasil secara langsung untuk label tombol CTA
-          final previewCount = (store.data ?? const []).where((item) {
-            final q = store.query.trim().toLowerCase();
-            final matchText = q.isEmpty ||
-                item.name.toLowerCase().contains(q) ||
-                item.store.toLowerCase().contains(q);
-            final matchCat = tempCategory == 'Semua' ||
-                item.category.toLowerCase() == tempCategory.toLowerCase();
-            final matchPrice = tempMaxPrice >= CatalogStore.maxPriceLimit || item.price <= tempMaxPrice;
-            final matchFree = !tempFreeOnly || item.isDonation;
-            return matchText && matchCat && matchPrice && matchFree;
-          }).length;
+          // Hitung pratinjau hasil memakai logika yang sama persis dengan CatalogStore.filteredListings
+          final previewCount = store.countMatching(
+            category: tempCategory,
+            priceCeiling: tempMaxPrice,
+            onlyFree: tempFreeOnly,
+          );
 
           return Container(
             decoration: BoxDecoration(
@@ -315,10 +316,7 @@ class _ExplorePageState extends State<ExplorePage> {
                           ),
                           if (_searchController.text.isNotEmpty)
                             GestureDetector(
-                              onTap: () {
-                                _searchController.clear();
-                                store.setQuery('');
-                              },
+                              onTap: _clearSearch,
                               child: Icon(Icons.close, size: 18, color: c.textMuted),
                             ),
                         ],
@@ -424,6 +422,7 @@ class _ExplorePageState extends State<ExplorePage> {
               MapPage(
                 onOpenListing: _openListingDetail,
                 onOpenFilter: () => _showFilterSheet(context),
+                onResetSearch: _clearSearch,
               ),
               Positioned(
                 top: 0,
@@ -444,8 +443,9 @@ class _ExplorePageState extends State<ExplorePage> {
                   ? MapPage(
                       onOpenListing: _openListingDetail,
                       onOpenFilter: () => _showFilterSheet(context),
+                      onResetSearch: _clearSearch,
                     )
-                  : CatalogPage(onResetSearch: _searchController.clear),
+                  : CatalogPage(onResetSearch: _clearSearch),
             ),
           ],
         );

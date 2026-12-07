@@ -12,13 +12,16 @@ import 'store_detail_page.dart';
 /// Halaman Peta Sebaran Makanan Interaktif (Modul 4, design.pen A81HUB 1a, 1f–1j & Desktop 1440).
 /// Menggunakan CatalogStore (Provider) agar data, pencarian, dan filter sinkron dengan Daftar (Modul 5).
 class MapPage extends StatefulWidget {
-  const MapPage({super.key, this.onOpenListing, this.onOpenFilter});
+  const MapPage({super.key, this.onOpenListing, this.onOpenFilter, this.onResetSearch});
 
   /// Callback opsional saat pengguna memilih makanan (di Modul 5 diarahkan ke ListingDetailPage).
   final ValueChanged<Listing>? onOpenListing;
 
   /// Callback opsional untuk membuka Bottom Sheet Filter (1c) dari header sheet.
   final VoidCallback? onOpenFilter;
+
+  /// Callback opsional untuk mengosongkan kolom cari di ExplorePage saat reset.
+  final VoidCallback? onResetSearch;
 
   @override
   State<MapPage> createState() => _MapPageState();
@@ -59,8 +62,8 @@ class _MapPageState extends State<MapPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('Pakai lokasimu untuk jarak yang akurat'),
         content: const Text(
-          'Lokasi hanya dipakai saat aplikasi dibuka untuk mengurutkan makanan terdekat. '
-          'Tanpa izin, pencarian memakai Beji, Depok.',
+          'Lokasi hanya dipakai saat aplikasi dibuka untuk mengurutkan makanan terdekat '
+          'dan memusatkan peta OpenStreetMap di sekitarmu. Tanpa izin, pencarian memakai Beji, Depok.',
         ),
         actions: [
           TextButton(
@@ -106,7 +109,10 @@ class _MapPageState extends State<MapPage> {
       MaterialPageRoute(
         builder: (_) => StoreDetailPage(storeId: pin.storeId, initialStoreName: pin.storeName),
       ),
-    );
+    ).then((_) {
+      // Muat ulang katalog bersama agar perubahan stok setelah memesan di halaman toko langsung terlihat
+      if (mounted) context.read<CatalogStore>().load();
+    });
   }
 
   /// Tampilkan popup marker saat stiker toko diketuk (design.pen 1f).
@@ -345,10 +351,10 @@ class _MapPageState extends State<MapPage> {
                     ),
                   ),
                 ),
-                // Pin stiker per toko (kuning harga, putih-hijau gratis, oranye urgent, hijau terpilih)
+                // Pin stiker per toko memakai displayPoint (koordinat geser anti-tumpuk)
                 for (final pin in pins)
                   Marker(
-                    point: pin.point,
+                    point: pin.displayPoint,
                     width: 96,
                     height: 44,
                     alignment: Alignment.topCenter,
@@ -390,7 +396,7 @@ class _MapPageState extends State<MapPage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _handleMyLocation(store),
+                    onPressed: store.locationBusy ? null : () => _handleMyLocation(store),
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       minimumSize: Size.zero,
@@ -608,6 +614,28 @@ class _MapPageState extends State<MapPage> {
         ),
         const SliverToBoxAdapter(child: Divider(height: 1)),
 
+        // Jika refresh gagal tetapi daftar lama masih tampil, tampilkan banner error + Coba lagi
+        if (store.error != null && listings.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ErrorBand(store.error!.message),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: store.load,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Coba lagi'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
         // State error jaringan/CORS: tampilkan 1 pesan + tombol Coba lagi (tanpa teks duplikat)
         if (store.error != null && listings.isEmpty)
           SliverFillRemaining(
@@ -645,7 +673,10 @@ class _MapPageState extends State<MapPage> {
                     const SizedBox(height: 12),
                     AppButton.secondary(
                       'Lihat semua makanan',
-                      onPressed: () => store.resetFilters(clearQuery: true),
+                      onPressed: () {
+                        widget.onResetSearch?.call();
+                        store.resetFilters(clearQuery: true);
+                      },
                     ),
                   ],
                 ],

@@ -2,14 +2,16 @@
 /// Sesuai schema serializer backend Django REST Framework (DRF).
 library;
 
-const String _backendOrigin = 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id';
+import '../../../core/services/api_service.dart';
 
-/// Ubah URL media relatif Django (`/media/...`) menjadi URL absolut agar bisa dimuat Image.network.
+/// Ubah URL media relatif Django (`/media/...`) memakai origin dari `ApiService.baseUrl`
+/// sehingga foto lokal (`--dart-define=API_URL=...`) maupun PWS sama-sama dimuat dari server yang tepat.
 String? resolveMediaUrl(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;
   final value = raw.trim();
   if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  return value.startsWith('/') ? '$_backendOrigin$value' : '$_backendOrigin/$value';
+  final origin = Uri.parse(ApiService.baseUrl).origin;
+  return value.startsWith('/') ? '$origin$value' : '$origin/$value';
 }
 
 class StoreSummary {

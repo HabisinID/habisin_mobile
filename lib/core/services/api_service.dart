@@ -120,12 +120,8 @@ class ApiService {
       if (data != null) req.body = jsonEncode(data);
       response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 15));
     } on Exception {
-      // Di Flutter Web, backend PWS tanpa header CORS memicu ClientException
-      throw ApiException(
-        kIsWeb
-            ? 'Gagal mengakses API dari browser (diblokir CORS PWS). Jalankan di Android, iOS, atau macOS.'
-            : 'Koneksi terputus. Periksa internet, lalu coba lagi.',
-      );
+      // Pesan netral agar panduan pemulihan koneksi tetap akurat saat offline/timeout di semua platform
+      throw const ApiException('Koneksi terputus. Periksa internet, lalu coba lagi.');
     }
     _updateCookies(response);
 
@@ -200,35 +196,51 @@ class ApiService {
   /// Mengambil seluruh listing makanan aktif publik via `request()` agar ikut MockClient & timeout.
   Future<List<Listing>> fetchListings() async {
     final body = await request('GET', 'listings');
-    if (body is List) {
-      return body
-          .whereType<Map<String, dynamic>>()
-          .map(Listing.fromJson)
-          .where((l) => !l.takenDown) // Sembunyikan listing yang diturunkan admin
-          .toList();
+    try {
+      if (body is List) {
+        return body
+            .whereType<Map<String, dynamic>>()
+            .map(Listing.fromJson)
+            .where((l) => !l.takenDown) // Sembunyikan listing yang diturunkan admin
+            .toList();
+      }
+      return [];
+    } catch (_) {
+      throw const ApiException('Format data katalog dari server tidak sesuai.');
     }
-    return [];
   }
 
   /// Mengambil detail lengkap toko publik berdasarkan store ID (`GET /api/stores/<id>`).
   Future<StoreDetail> fetchStoreDetail(int storeId) async {
     final body = await request('GET', 'stores/$storeId');
-    return StoreDetail.fromJson(body as Map<String, dynamic>);
+    try {
+      return StoreDetail.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data profil toko dari server tidak sesuai.');
+    }
   }
 
   /// Mengambil listing makanan aktif milik toko tertentu (`GET /api/stores/<id>/listings`).
   Future<List<Listing>> fetchStoreListings(int storeId) async {
     final body = await request('GET', 'stores/$storeId/listings');
-    if (body is List) {
-      return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
+    try {
+      if (body is List) {
+        return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
+      }
+      return [];
+    } catch (_) {
+      throw const ApiException('Format data makanan toko dari server tidak sesuai.');
     }
-    return [];
   }
 
   /// Mengambil ringkasan rating dan daftar ulasan toko (`GET /api/stores/<id>/reviews`).
   Future<StoreReviewOverview> fetchStoreReviews(int storeId) async {
     final body = await request('GET', 'stores/$storeId/reviews');
-    return StoreReviewOverview.fromJson(body as Map<String, dynamic>);
+    try {
+      return StoreReviewOverview.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data ulasan toko dari server tidak sesuai.');
+    }
   }
 
   // ===========================================================================
