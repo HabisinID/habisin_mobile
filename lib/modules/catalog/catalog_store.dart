@@ -104,6 +104,9 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
   @override
   Future<List<Listing>> fetch() => ApiService.instance.fetchListings();
 
+  /// Cari listing terbaru berdasarkan ID dari cache store (dipakai ListingDetailPage setelah pemesanan).
+  Listing? byId(int id) => data?.where((item) => item.id == id).firstOrNull;
+
   /// Minta izin dan baca koordinat GPS; jika ditolak/gagal, tetap memakai Beji, Depok.
   Future<bool> detectUserLocation() async {
     if (locationBusy) return false; // Cegah dua request GPS berjalan bersamaan

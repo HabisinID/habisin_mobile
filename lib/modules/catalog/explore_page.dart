@@ -7,6 +7,8 @@ import '../../core/widgets/components.dart';
 import '../map/map_page.dart';
 import 'catalog_page.dart';
 import 'catalog_store.dart';
+import 'listing_detail_page.dart';
+import 'models/listing.dart';
 
 /// Tab Jelajahi (Modul 4 & 5, design.pen A81HUB 1a–1c):
 /// Satu Top overlay (baris cari 48px + toggle Peta/Daftar + chip filter 36px) berbagi state via CatalogStore.
@@ -47,6 +49,14 @@ class _ExplorePageState extends State<ExplorePage> {
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Buka halaman Detail Produk (2a–2f) dari Peta maupun Daftar.
+  void _openListingDetail(Listing item) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
+    );
   }
 
   /// Batalkan timer debounce yang tertunda, bersihkan kolom cari, dan reset query di store.
@@ -210,19 +220,25 @@ class _ExplorePageState extends State<ExplorePage> {
                     ),
                     const SizedBox(height: 18),
 
-                    // 4. Urutkan
+                    // 4. Urutkan (maksimal 1 dari 3, bisa di-unselect & aman untuk 'discount_desc')
                     Text('Urutkan', style: t.titleSmall),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<String>(
+                        emptySelectionAllowed: true,
+                        multiSelectionEnabled: false,
                         segments: const [
                           ButtonSegment(value: 'nearest', label: Text('Terdekat')),
                           ButtonSegment(value: 'urgent', label: Text('Batas ambil')),
                           ButtonSegment(value: 'price_asc', label: Text('Termurah')),
                         ],
-                        selected: {tempSort},
-                        onSelectionChanged: (s) => setSheetState(() => tempSort = s.first),
+                        selected: {'nearest', 'urgent', 'price_asc'}.contains(tempSort)
+                            ? {tempSort}
+                            : const <String>{},
+                        onSelectionChanged: (s) => setSheetState(
+                          () => tempSort = s.isEmpty ? 'default' : s.first,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -403,6 +419,7 @@ class _ExplorePageState extends State<ExplorePage> {
           return Stack(
             children: [
               MapPage(
+                onOpenListing: _openListingDetail,
                 onOpenFilter: () => _showFilterSheet(context),
                 onResetSearch: _clearSearch,
               ),
@@ -423,10 +440,11 @@ class _ExplorePageState extends State<ExplorePage> {
             Expanded(
               child: _showMap
                   ? MapPage(
+                      onOpenListing: _openListingDetail,
                       onOpenFilter: () => _showFilterSheet(context),
                       onResetSearch: _clearSearch,
                     )
-                  : const CatalogPage(),
+                  : CatalogPage(onResetSearch: _clearSearch),
             ),
           ],
         );

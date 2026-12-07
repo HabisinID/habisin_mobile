@@ -8,9 +8,9 @@ import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../catalog/catalog_store.dart';
+import '../catalog/listing_detail_page.dart';
 import '../catalog/models/listing.dart';
 import '../catalog/models/store_detail.dart';
-import '../order/order_summary_page.dart';
 
 /// Halaman Profil Toko Publik (Modul 4, design.pen 16a–16a-3).
 /// Menampilkan header toko, daftar listing aktif, mini peta OSM, jam buka, dan ulasan pembeli.
@@ -407,10 +407,10 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
       imageUrl: item.image,
       timeLeft: ratio,
       onTap: () {
-        // Arahkan pembeli langsung ke ringkasan pesanan (Modul 7) lalu muat ulang stok saat kembali
+        // Buka Detail Produk (2a–2f) lalu muat ulang stok toko saat kembali
         Navigator.push<void>(
           context,
-          MaterialPageRoute(builder: (_) => OrderSummaryPage.create(item)),
+          MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
         ).then((_) {
           if (mounted) _loadStore();
         });
