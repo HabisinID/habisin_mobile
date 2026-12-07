@@ -3,12 +3,11 @@ import '../../core/services/api_service.dart';
 class ModerationApi {
   final ApiService _api = ApiService.instance;
 
-  // === Partner Approval ===
+  // ==================================
+  //  P A R T N E R   A P P R O V A L
+  // ==================================
   Future<dynamic> getPartners() async {
-    return await _api.request(
-      'GET',
-      'admin/partner-approvals',
-    );
+    return await _api.request('GET', 'admin/partner-approvals');
   }
 
   Future<dynamic> approvePartner(int id) async {
@@ -20,34 +19,48 @@ class ModerationApi {
   }
 
   Future<dynamic> rejectPartner(int id, String reason) async {
-    return await _api.request(
-      'POST',
-      'admin/partner-approvals/$id/reject',
-      {'reason': reason},
-    );
+    return await _api.request('POST', 'admin/partner-approvals/$id/reject', {
+      'reason': reason,
+    });
   }
 
-  // === Listing ===
+  // ================
+  //  L I S T I N G
+  // ================
   Future<dynamic> getListings() async {
-    return await _api.request(
-      'GET',
-      'admin/listings/',
-    );
+    return await _api.request('GET', 'admin/listings/');
   }
 
   Future<dynamic> takeDownListing(int id, String reason) async {
-    return await _api.request(
-      'POST',
-      'admin/listings/$id/take-down/',
-      {'reason': reason},
-    );
+    return await _api.request('POST', 'admin/listings/$id/take-down/', {
+      'reason': reason,
+    });
   }
 
   Future<dynamic> restoreListing(int id) async {
-    return await _api.request(
-      'POST',
-      'admin/listings/$id/restore/',
-      {},
-    );
+    return await _api.request('POST', 'admin/listings/$id/restore/', {});
+  }
+
+  // ===============================
+  //  M O D E R A T I O N   L O G
+  // ===============================
+  Future<dynamic> getLogs() async {
+    return await _api.request('GET', 'admin/moderation-logs/');
+  }
+
+  Future<dynamic> getLogDetail(int id) async {
+    return await _api.request('GET', 'admin/moderation-logs/$id/');
+  }
+
+  Future<dynamic> createLog(Map<String, dynamic> data) async {
+    return await _api.request('POST', 'admin/moderation-logs/', data);
+  }
+
+  Future<dynamic> updateLog(int id, Map<String, dynamic> data) async {
+    return await _api.request('PATCH', 'admin/moderation-logs/$id/', data);
+  }
+
+  Future<void> deleteLog(int id) async {
+    await _api.request('DELETE', 'admin/moderation-logs/$id/');
   }
 }
