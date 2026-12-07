@@ -172,6 +172,8 @@ void main() {
     expect(find.text('Jam buka'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Ulasan pembeli'), 300);
     expect(find.text('Ulasan pembeli'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Masih lembut dan hangat.'), 300);
+    expect(find.text('Masih lembut dan hangat.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
