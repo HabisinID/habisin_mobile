@@ -1,0 +1,138 @@
+import '../../core/services/api_service.dart';
+import '../../core/session.dart';
+import '../../core/state.dart';
+import '../order/order_api.dart';
+import 'auth_api.dart';
+import 'models/user.dart';
+
+/// State terpusat untuk akun yang sedang login (Modul 1).
+/// Mengsinkronkan [currentRole] di `core/session.dart` setelah login, registrasi, atau `GET /api/auth/me`.
+class AuthStore extends LoadNotifier<User?> {
+  bool _restored = false;
+
+  User? get user => data;
+  bool get isAuthenticated => data != null;
+
+  @override
+  Future<User?> fetch() => AuthApi.me();
+
+  @override
+  void commit(User? result) {
+    data = result;
+    if (result != null) {
+      currentRole.value = result.appRole;
+    }
+  }
+
+  /// Muat ulang sesi tersimpan saat aplikasi pertama kali dibuka tanpa menimpa peran manual bila belum login.
+  Future<void> restoreSession() async {
+    if (_restored) return;
+    _restored = true;
+    await ApiService.instance.restoreSession();
+    try {
+      final me = await AuthApi.me();
+      invalidate();
+      commit(me);
+      error = null;
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.needsLogin && data != null) {
+        invalidate();
+        data = null;
+        currentRole.value = Role.pembeli;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Muat profil akun aktif; bila server menolak (401/403), kembali ke mode Tamu.
+  Future<void> refreshProfile() async {
+    await load();
+    if (error != null && error!.needsLogin) {
+      data = null;
+      currentRole.value = Role.pembeli;
+      notifyListeners();
+    }
+  }
+
+  Future<User> login({required String username, required String password}) async {
+    final loggedIn = await AuthApi.login(username: username, password: password);
+    await TicketCache.clear();
+    invalidate();
+    commit(loggedIn);
+    error = null;
+    notifyListeners();
+    return loggedIn;
+  }
+
+  Future<User> register({
+    required String name,
+    required String username,
+    required String email,
+    required String password,
+    required String role,
+  }) async {
+    final created = await AuthApi.register(
+      name: name,
+      username: username,
+      email: email,
+      password: password,
+      role: role,
+    );
+    await TicketCache.clear();
+    invalidate();
+    commit(created);
+    error = null;
+    notifyListeners();
+    return created;
+  }
+
+  Future<User> updateProfile({
+    required String name,
+    required String email,
+    bool removePicture = false,
+  }) async {
+    final updated = await AuthApi.updateProfile(
+      name: name,
+      email: email,
+      removePicture: removePicture,
+    );
+    invalidate();
+    commit(updated);
+    error = null;
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> changePassword({
+    required String oldPassword,
+    required String newPassword,
+    required String newPasswordConfirm,
+  }) {
+    return AuthApi.changePassword(
+      oldPassword: oldPassword,
+      newPassword: newPassword,
+      newPasswordConfirm: newPasswordConfirm,
+    );
+  }
+
+  Future<void> logout() async {
+    await AuthApi.logout();
+    await TicketCache.clear();
+    invalidate();
+    data = null;
+    error = null;
+    currentRole.value = Role.pembeli;
+    notifyListeners();
+  }
+
+  Future<void> deleteAccount(String password) async {
+    await AuthApi.deleteAccount(password);
+    await TicketCache.clear();
+    invalidate();
+    data = null;
+    error = null;
+    currentRole.value = Role.pembeli;
+    notifyListeners();
+  }
+}
