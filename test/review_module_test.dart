@@ -26,6 +26,37 @@ void main() {
         );
       }
       return switch ('${request.method} $path') {
+        'GET reservations/34' => http.Response(
+          jsonEncode({
+            'id': 34,
+            'listing': {
+              'id': 12,
+              'name': 'Roti Sisir',
+              'store': 'Toko Roti',
+              'category': 'Roti',
+              'description': '',
+              'address': '',
+              'price': 8000,
+              'original_price': 20000,
+              'stock': 2,
+              'image': null,
+              'latitude': 0,
+              'longitude': 0,
+              'active': true,
+              'store_id': 4,
+            },
+            'quantity': 2,
+            'total': 16000,
+            'code': '1234',
+            'note': '',
+            'status': 'picked_up',
+            'created_at': '2026-12-06T10:00:00Z',
+            'pay_before': '2026-12-06T10:00:00Z',
+            'cancel_until': '2026-12-06T10:00:00Z',
+            'picked_up_at': '2026-12-06T12:00:00Z',
+          }),
+          200,
+        ),
         'GET reservations/34/feedback' => http.Response(
           jsonEncode({
             'can_review': true,
@@ -105,6 +136,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Enak sekali');
+    await tester.tap(find.byTooltip('Beri 5 bintang'));
     await tester.tap(find.text('Kirim ulasan'));
     await tester.pumpAndSettle();
     expect(
