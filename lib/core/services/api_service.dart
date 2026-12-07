@@ -63,7 +63,7 @@ class ApiService {
     }
     try {
       final uri = Uri.parse('$baseUrl/auth/csrf');
-      final res = await http.get(uri);
+      final res = await client.get(uri);
       _updateCookies(res);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
