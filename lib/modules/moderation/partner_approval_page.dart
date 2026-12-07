@@ -113,19 +113,29 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   Future<void> rejectPartner(int index) async {
     if (_isSubmitting) return;
     String reason = '';
+    final formKey = GlobalKey<FormState>();
 
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Tolak Pendaftaran Mitra'),
-          content: TextField(
-            onChanged: (value) => reason = value,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Alasan penolakan',
-              hintText: 'Masukkan alasan penolakan...',
-              border: OutlineInputBorder(),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              onChanged: (value) => reason = value,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Alasan penolakan',
+                hintText: 'Masukkan alasan penolakan...',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Alasan penolakan wajib diisi';
+                }
+                return null;
+              },
             ),
           ),
           actions: [
@@ -137,7 +147,7 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
             ),
             FilledButton(
               onPressed: () {
-                if (reason.trim().isEmpty) return;
+                if (!formKey.currentState!.validate()) return;
 
                 Navigator.pop(dialogContext, reason.trim());
               },
