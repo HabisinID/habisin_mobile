@@ -3,6 +3,14 @@ import '../../core/services/api_service.dart';
 class ModerationApi {
   final ApiService _api = ApiService.instance;
 
+  //  S U M M A R Y
+  Future<dynamic> getSummary() async {
+    return await _api.request(
+      'GET',
+      'admin/summary',
+    );
+  }
+
   // ==================================
   //  P A R T N E R   A P P R O V A L
   // ==================================
