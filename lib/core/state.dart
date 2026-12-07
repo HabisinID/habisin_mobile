@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../modules/auth/auth_store.dart';
 import '../modules/catalog/catalog_store.dart';
 import '../modules/order/order_store.dart';
+import '../modules/store/partner_store_notifier.dart';
 import '../modules/verification/cashier_store.dart';
 import 'services/api_service.dart';
 
@@ -24,6 +25,7 @@ class AppProviders extends StatelessWidget {
   Widget build(BuildContext context) => MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => AuthStore()), // Modul 1
+          ChangeNotifierProvider(create: (_) => PartnerStoreNotifier()), // Modul 2
           ChangeNotifierProvider(create: (_) => CatalogStore()), // Modul 4 & 5
           ChangeNotifierProvider(create: (_) => OrderStore()), // Modul 7
           ChangeNotifierProvider(create: (_) => PartnerOrderStore()), // Modul 7
@@ -35,6 +37,7 @@ class AppProviders extends StatelessWidget {
 
 /// Panggil setelah login/logout (Modul 1) agar data akun sebelumnya tidak terlihat akun berikutnya.
 void clearUserData(BuildContext context) {
+  context.read<PartnerStoreNotifier>().clear();
   context.read<OrderStore>().clear();
   context.read<PartnerOrderStore>().clear();
   context.read<CashierStore>().clear();
