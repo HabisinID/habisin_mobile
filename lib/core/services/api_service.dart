@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../../modules/catalog/models/listing.dart';
@@ -143,6 +143,52 @@ class ApiService {
     throw ApiException(message, status: response.statusCode, body: body);
   }
 
+  /// Request multipart/form-data untuk unggah file foto (mis. foto listing Modul 3).
+  Future<dynamic> requestMultipart(
+    String method,
+    String path,
+    Map<String, dynamic> fields, {
+    required Uint8List fileBytes,
+    required String fileName,
+    String fileField = 'image_file',
+  }) async {
+    final http.Response response;
+    try {
+      await ensureCsrfToken().timeout(const Duration(seconds: 15));
+      final req = http.MultipartRequest(method, Uri.parse('$baseUrl/$path'))
+        ..headers.addAll(_buildHeaders(isJson: false));
+      // Konversi semua field non-null menjadi string form-data
+      for (final entry in fields.entries) {
+        if (entry.value != null) req.fields[entry.key] = '${entry.value}';
+      }
+      req.files.add(http.MultipartFile.fromBytes(fileField, fileBytes, filename: fileName));
+      response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 25));
+    } on Exception {
+      throw ApiException(
+        kIsWeb
+            ? 'Gagal mengakses API dari browser (diblokir CORS PWS). Jalankan di Android, iOS, atau macOS.'
+            : 'Koneksi terputus saat mengunggah foto. Periksa internet, lalu coba lagi.',
+      );
+    }
+    _updateCookies(response);
+
+    Object? body;
+    try {
+      if (response.bodyBytes.isNotEmpty) body = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      // Halaman error HTML ditangani di bawah
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return body;
+
+    final message = switch (body) {
+      {'detail': final Object detail} => '$detail',
+      {'message': final Object message} => '$message',
+      Map() when body.isNotEmpty => body.values.map((v) => v is List ? v.join(', ') : '$v').join('\n'),
+      _ => 'Gagal mengunggah data (status ${response.statusCode}).',
+    };
+    throw ApiException(message, status: response.statusCode, body: body);
+  }
+
   // ===========================================================================
   // Modul 5 & 4: Katalog Publik & Peta Sebaran Makanan
   // ===========================================================================
@@ -201,120 +247,85 @@ class ApiService {
   // Modul 3: Manajemen Produk Makanan Surplus (Mitra)
   // ===========================================================================
 
-  /// Mengambil inventaris listing toko milik mitra
-  Future<List<Listing>> fetchPartnerListings() async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings');
-    final response = await http.get(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      final dynamic body = jsonDecode(response.body);
-      if (body is List) {
-        return body.map((item) => Listing.fromJson(item as Map<String, dynamic>)).toList();
+  /// Mengambil daftar cabang toko milik mitra (`GET /api/partner/stores`).
+  Future<List<StoreDetail>> fetchPartnerStores() async {
+    try {
+      final body = await request('GET', 'partner/stores');
+      final raw = body is Map ? body['stores'] : body;
+      if (raw is List) {
+        return raw.whereType<Map<String, dynamic>>().map(StoreDetail.fromJson).toList();
       }
       return [];
-    } else if (response.statusCode == 401 || response.statusCode == 403) {
-      // Jika belum terautentikasi di sesi backend, fallback ke data publik sebagai demo
-      final allListings = await fetchListings();
-      return allListings;
-    } else {
-      throw _parseError(response, 'Gagal memuat inventaris mitra.');
+    } on ApiException catch (e) {
+      if (e.needsLogin) return [];
+      rethrow;
     }
   }
 
-  /// Membuat listing makanan surplus baru (Mitra)
-  Future<Listing> createPartnerListing(Map<String, dynamic> data) async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings');
-    final response = await http.post(
-      uri,
-      headers: _buildHeaders(isJson: true),
-      body: jsonEncode(data),
-    );
-    _updateCookies(response);
-
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      return Listing.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
-    } else {
-      throw _parseError(response, 'Gagal menambah listing makanan baru.');
-    }
-  }
-
-  /// Memperbarui listing makanan (Mitra)
-  Future<Listing> updatePartnerListing(int id, Map<String, dynamic> data) async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings/$id');
-    final response = await http.patch(
-      uri,
-      headers: _buildHeaders(isJson: true),
-      body: jsonEncode(data),
-    );
-    _updateCookies(response);
-
-    if (response.statusCode == 200) {
-      return Listing.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
-    } else {
-      throw _parseError(response, 'Gagal memperbarui listing makanan.');
-    }
-  }
-
-  /// Menghapus listing makanan (Mitra)
-  Future<void> deletePartnerListing(int id) async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings/$id');
-    final response = await http.delete(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode != 200 && response.statusCode != 204) {
-      throw _parseError(response, 'Gagal menghapus listing makanan.');
-    }
-  }
-
-  /// Menandai stok listing menjadi habis (Sold Out)
-  Future<void> markListingSoldOut(int id) async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings/$id/sold-out');
-    final response = await http.post(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode != 200 && response.statusCode != 204) {
-      throw _parseError(response, 'Gagal menandai listing habis.');
-    }
-  }
-
-  /// Membatalkan tanda habis (Undo Sold Out)
-  Future<void> undoListingSoldOut(int id) async {
-    await ensureCsrfToken();
-    final uri = Uri.parse('$baseUrl/partner/listings/$id/undo-sold-out');
-    final response = await http.post(uri, headers: _buildHeaders(isJson: false));
-    _updateCookies(response);
-
-    if (response.statusCode != 200 && response.statusCode != 204) {
-      throw _parseError(response, 'Gagal membatalkan status habis.');
-    }
-  }
-
-  // ===========================================================================
-  // Error Parser Helper
-  // ===========================================================================
-
-  Exception _parseError(http.Response response, String fallback) {
+  /// Mengambil inventaris listing toko milik mitra (`GET /api/partner/listings`).
+  Future<List<Listing>> fetchPartnerListings() async {
     try {
-      final dynamic body = jsonDecode(response.body);
-      if (body is Map) {
-        if (body['detail'] != null) {
-          return Exception(body['detail'].toString());
-        }
-        if (body['error'] != null) {
-          return Exception(body['error'].toString());
-        }
-        final messages = body.values.map((v) => v is List ? v.join(', ') : v.toString()).join('\n');
-        if (messages.isNotEmpty) {
-          return Exception(messages);
-        }
+      final body = await request('GET', 'partner/listings');
+      if (body is List) {
+        return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
       }
-    } catch (_) {}
-    return Exception('$fallback (Status ${response.statusCode})');
+      return [];
+    } on ApiException catch (e) {
+      // Sebelum Modul 1 (login) selesai, fallback ke listing publik agar UI inventaris tetap bisa didemokan
+      if (e.needsLogin) return fetchListings();
+      rethrow;
+    }
+  }
+
+  /// Membuat listing makanan surplus baru (`POST /api/partner/listings`, JSON atau multipart foto).
+  Future<Listing> createPartnerListing(
+    Map<String, dynamic> data, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final body = imageBytes != null
+        ? await requestMultipart(
+            'POST',
+            'partner/listings',
+            data,
+            fileBytes: imageBytes,
+            fileName: imageFileName ?? 'listing.jpg',
+          )
+        : await request('POST', 'partner/listings', data);
+    return Listing.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// Memperbarui listing makanan (`PATCH /api/partner/listings/<id>`, JSON atau multipart foto).
+  Future<Listing> updatePartnerListing(
+    int id,
+    Map<String, dynamic> data, {
+    Uint8List? imageBytes,
+    String? imageFileName,
+  }) async {
+    final body = imageBytes != null
+        ? await requestMultipart(
+            'PATCH',
+            'partner/listings/$id',
+            data,
+            fileBytes: imageBytes,
+            fileName: imageFileName ?? 'listing.jpg',
+          )
+        : await request('PATCH', 'partner/listings/$id', data);
+    return Listing.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// Menghapus listing makanan (`DELETE /api/partner/listings/<id>`).
+  Future<void> deletePartnerListing(int id) async {
+    await request('DELETE', 'partner/listings/$id');
+  }
+
+  /// Menandai stok listing menjadi habis (`POST /api/partner/listings/<id>/sold-out`).
+  Future<void> markListingSoldOut(int id) async {
+    await request('POST', 'partner/listings/$id/sold-out');
+  }
+
+  /// Membatalkan tanda habis (`POST /api/partner/listings/<id>/undo-sold-out`).
+  Future<void> undoListingSoldOut(int id) async {
+    await request('POST', 'partner/listings/$id/undo-sold-out');
   }
 }

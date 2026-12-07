@@ -39,10 +39,11 @@ class _CatalogPageState extends State<CatalogPage> {
 
   /// Label urutan aktif untuk tombol Urutkan di kepala daftar.
   String _sortLabel(String sortBy) => switch (sortBy) {
+        'nearest' => 'Terdekat',
         'urgent' => 'Batas ambil',
         'price_asc' => 'Termurah',
         'discount_desc' => 'Diskon tertinggi',
-        _ => 'Terdekat',
+        _ => 'Urutkan',
       };
 
   @override
@@ -228,7 +229,8 @@ class _CatalogPageState extends State<CatalogPage> {
             final dist = store.distanceLabel(item);
             final ratio = item.pickupEnd != null ? (item.timeLeft.inMinutes / 180).clamp(0.0, 1.0) : 1.0;
 
-            return Padding(
+            return Container(
+              color: AppColors.of(context).surface,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: ListingRow(
                 title: item.name,

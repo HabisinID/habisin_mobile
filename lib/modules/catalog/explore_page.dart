@@ -220,7 +220,7 @@ class _ExplorePageState extends State<ExplorePage> {
                     ),
                     const SizedBox(height: 18),
 
-                    // 4. Urutkan (maksimal 1 dari 3, bisa di-unselect & aman untuk 'discount_desc')
+                    // 4. Urutkan (maksimal 1 dari 3, bisa di-unselect untuk kembali ke urutan bawaan)
                     Text('Urutkan', style: t.titleSmall),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -305,6 +305,7 @@ class _ExplorePageState extends State<ExplorePage> {
                               decoration: InputDecoration(
                                 hintText: 'Cari makanan',
                                 hintStyle: TextStyle(color: c.textMuted, fontSize: 14),
+                                filled: false, // Hindari kotak fillColor bawaan AppTheme di dalam kapsul cari
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
