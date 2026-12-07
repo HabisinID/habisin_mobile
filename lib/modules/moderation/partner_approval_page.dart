@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
+
 import 'moderation_api.dart';
 
 class PartnerApprovalPage extends StatefulWidget {
   const PartnerApprovalPage({super.key});
 
   @override
-  State<PartnerApprovalPage> createState() =>
-      _PartnerApprovalPageState();
+  State<PartnerApprovalPage> createState() => _PartnerApprovalPageState();
 }
 
-class _PartnerApprovalPageState
-    extends State<PartnerApprovalPage> {
-
+class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   final ModerationApi _api = ModerationApi();
 
   final bool _useDummy = true;
 
   bool _isLoading = false;
+  bool _isSubmitting = false;
+
   String? _error;
 
   final List<Map<String, dynamic>> partners = [
@@ -48,17 +48,16 @@ class _PartnerApprovalPageState
     try {
       final response = await _api.getPartners();
 
-      final List<dynamic> data =
-          response is List ? response : response['results'];
+      final List<dynamic> data = response is List
+          ? response
+          : response['results'];
 
       if (!mounted) return;
 
       setState(() {
         partners.clear();
 
-        partners.addAll(
-          data.map((item) => Map<String, dynamic>.from(item)),
-        );
+        partners.addAll(data.map((item) => Map<String, dynamic>.from(item)));
       });
     } catch (e) {
       if (!mounted) return;
@@ -75,13 +74,44 @@ class _PartnerApprovalPageState
     }
   }
 
-  void approvePartner(int index) {
+  Future<void> approvePartner(int index) async {
+    if (_isSubmitting) return;
+
+    if (_useDummy) {
+      setState(() {
+        partners[index]['status'] = 'approved';
+      });
+      return;
+    }
+
     setState(() {
-      partners[index]['status'] = 'approved';
+      _isSubmitting = true;
     });
+
+    try {
+      final int id = partners[index]['id'];
+
+      await _api.approvePartner(id);
+
+      if (!mounted) return;
+
+      await fetchPartners();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   Future<void> rejectPartner(int index) async {
+    if (_isSubmitting) return;
     String reason = '';
 
     final result = await showDialog<String>(
@@ -120,10 +150,38 @@ class _PartnerApprovalPageState
 
     if (!mounted || result == null) return;
 
+    if (_useDummy) {
+      setState(() {
+        partners[index]['status'] = 'rejected';
+        partners[index]['reason'] = result;
+      });
+      return;
+    }
+
     setState(() {
-      partners[index]['status'] = 'rejected';
-      partners[index]['reason'] = result;
+      _isSubmitting = true;
     });
+
+    try {
+      final int id = partners[index]['id'];
+
+      await _api.rejectPartner(id, result);
+
+      if (!mounted) return;
+
+      await fetchPartners();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   @override
@@ -135,9 +193,7 @@ class _PartnerApprovalPageState
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (_error != null) {
@@ -183,8 +239,9 @@ class _PartnerApprovalPageState
                 const SizedBox(height: 12),
 
                 Text('Status: ${partner['status']}'),
-                if (partner['status'] == 'rejected')
-                Text('Alasan: ${partner['reason']}'),
+                if (partner['status'] == 'rejected' &&
+                    partner['reason'] != null)
+                  Text('Alasan: ${partner['reason']}'),
 
                 const SizedBox(height: 12),
 
@@ -193,9 +250,9 @@ class _PartnerApprovalPageState
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () {
-                            rejectPartner(index);
-                          },
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => rejectPartner(index),
                           child: const Text('Tolak'),
                         ),
                       ),
@@ -204,9 +261,9 @@ class _PartnerApprovalPageState
 
                       Expanded(
                         child: FilledButton(
-                          onPressed: () {
-                            approvePartner(index);
-                          },
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => approvePartner(index),
                           child: const Text('Setujui'),
                         ),
                       ),
