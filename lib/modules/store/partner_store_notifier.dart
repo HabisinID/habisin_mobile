@@ -5,6 +5,7 @@ import 'store_api.dart';
 /// State daftar toko milik mitra (Modul 2).
 class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
   int? _selectedStoreId;
+  int _sessionEpoch = 0;
 
   List<PartnerStore> get stores => data ?? const [];
 
@@ -33,7 +34,8 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
     super.commit(result);
     if (result.isEmpty) {
       _selectedStoreId = null;
-    } else if (_selectedStoreId == null || !result.any((s) => s.id == _selectedStoreId)) {
+    } else if (_selectedStoreId == null ||
+        !result.any((s) => s.id == _selectedStoreId)) {
       _selectedStoreId = result.first.id;
     }
   }
@@ -53,28 +55,39 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
     notifyListeners();
   }
 
-  Future<PartnerStore> saveStore({PartnerStore? existing, required Map<String, dynamic> payload}) async {
+  Future<PartnerStore> saveStore({
+    PartnerStore? existing,
+    required Map<String, dynamic> payload,
+  }) async {
+    final epoch = _sessionEpoch;
     final saved = existing == null
         ? await StoreApi.createStore(payload)
         : await StoreApi.updateStore(existing.id, payload);
-    _upsert(saved);
+    if (epoch == _sessionEpoch) _upsert(saved);
     return saved;
   }
 
   Future<PartnerStore> toggleOpen(PartnerStore store) async {
+    final epoch = _sessionEpoch;
     final updated = await StoreApi.toggleOpen(store);
-    _upsert(updated);
+    if (epoch == _sessionEpoch) _upsert(updated);
     return updated;
   }
 
-  Future<PartnerStore> closePermanently(PartnerStore store, String confirmationName) async {
+  Future<PartnerStore> closePermanently(
+    PartnerStore store,
+    String confirmationName,
+  ) async {
+    final epoch = _sessionEpoch;
     final updated = await StoreApi.closeStore(store.id, confirmationName);
-    _upsert(updated);
+    if (epoch == _sessionEpoch) _upsert(updated);
     return updated;
   }
 
   Future<void> deleteStore(PartnerStore store, String confirmationName) async {
+    final epoch = _sessionEpoch;
     await StoreApi.deleteStore(store.id, confirmationName);
+    if (epoch != _sessionEpoch) return;
     invalidate();
     final remaining = stores.where((s) => s.id != store.id).toList();
     data = remaining;
@@ -84,6 +97,7 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
 
   @override
   void clear() {
+    _sessionEpoch++;
     _selectedStoreId = null;
     super.clear();
   }

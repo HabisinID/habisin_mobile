@@ -31,7 +31,6 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await context.read<AuthStore>().logout();
       if (!mounted) return;
-      clearUserData(context);
       showMessage(context, 'Berhasil keluar.');
       if (widget.standalone && Navigator.canPop(context)) {
         Navigator.pop(context);
@@ -43,7 +42,10 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       showMessage(context, 'Gagal keluar dari sesi.');
     } finally {
-      if (mounted) setState(() => _loggingOut = false);
+      if (mounted) {
+        clearUserData(context);
+        setState(() => _loggingOut = false);
+      }
     }
   }
 
@@ -61,7 +63,8 @@ class _LoginPageState extends State<LoginPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(AppSpace.lg),
             children: [
-              if (auth.error != null && !auth.error!.needsLogin) ErrorBand(auth.error!.message),
+              if (auth.error != null && !auth.error!.needsLogin)
+                ErrorBand(auth.error!.message),
               if (user != null)
                 _ProfileCard(user: user)
               else
@@ -76,7 +79,9 @@ class _LoginPageState extends State<LoginPage> {
                   subtitle: 'Ubah nama lengkap dan email',
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute<void>(builder: (_) => EditProfilePage(user: user)),
+                    MaterialPageRoute<void>(
+                      builder: (_) => EditProfilePage(user: user),
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpace.sm),
@@ -86,7 +91,9 @@ class _LoginPageState extends State<LoginPage> {
                   subtitle: 'Perbarui kata sandi akun',
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute<void>(builder: (_) => const ChangePasswordPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ChangePasswordPage(),
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpace.sm),
@@ -97,7 +104,9 @@ class _LoginPageState extends State<LoginPage> {
                   destructive: true,
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute<void>(builder: (_) => DeleteAccountPage(user: user)),
+                    MaterialPageRoute<void>(
+                      builder: (_) => DeleteAccountPage(user: user),
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpace.lg),
@@ -127,9 +136,21 @@ class _LoginPageState extends State<LoginPage> {
                 valueListenable: themeMode,
                 builder: (_, mode, _) => SegmentedButton<ThemeMode>(
                   segments: const [
-                    ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined), label: Text('Sistem')),
-                    ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Terang')),
-                    ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('Gelap')),
+                    ButtonSegment(
+                      value: ThemeMode.system,
+                      icon: Icon(Icons.brightness_auto_outlined),
+                      label: Text('Sistem'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.light,
+                      icon: Icon(Icons.light_mode_outlined),
+                      label: Text('Terang'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.dark,
+                      icon: Icon(Icons.dark_mode_outlined),
+                      label: Text('Gelap'),
+                    ),
                   ],
                   selected: {mode},
                   onSelectionChanged: (s) => themeMode.value = s.first,
@@ -218,7 +239,8 @@ class _GuestCard extends StatelessWidget {
                   child: AppButton(
                     'Masuk',
                     icon: Icons.login,
-                    onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.login),
                   ),
                 ),
                 const SizedBox(width: AppSpace.sm),
@@ -226,7 +248,8 @@ class _GuestCard extends StatelessWidget {
                   child: AppButton.secondary(
                     'Daftar akun',
                     icon: Icons.person_add_alt,
-                    onPressed: () => Navigator.pushNamed(context, AppRoutes.register),
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.register),
                   ),
                 ),
               ],
@@ -257,9 +280,14 @@ class _ProfileCard extends StatelessWidget {
             CircleAvatar(
               radius: 28,
               backgroundColor: c.primaryTint,
-              foregroundImage: hasPhoto ? NetworkImage(user.profilePicture!) : null,
+              foregroundImage: hasPhoto
+                  ? NetworkImage(user.profilePicture!)
+                  : null,
               onForegroundImageError: hasPhoto ? (_, _) {} : null,
-              child: Text(user.initials, style: t.titleMedium?.copyWith(color: c.primary)),
+              child: Text(
+                user.initials,
+                style: t.titleMedium?.copyWith(color: c.primary),
+              ),
             ),
             const SizedBox(width: AppSpace.md),
             Expanded(
@@ -278,7 +306,10 @@ class _ProfileCard extends StatelessWidget {
                       ),
                       const SizedBox(width: AppSpace.sm),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.sm,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: c.primaryTint,
                           borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -291,8 +322,12 @@ class _ProfileCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text('@${user.username}', style: t.bodyMedium?.copyWith(color: c.textMuted)),
-                  if (user.email.isNotEmpty) Text(user.email, style: t.bodySmall),
+                  Text(
+                    '@${user.username}',
+                    style: t.bodyMedium?.copyWith(color: c.textMuted),
+                  ),
+                  if (user.email.isNotEmpty)
+                    Text(user.email, style: t.bodySmall),
                 ],
               ),
             ),
@@ -326,7 +361,10 @@ class _MenuCard extends StatelessWidget {
     return Card(
       child: ListTile(
         leading: Icon(icon, color: destructive ? c.error : c.primary),
-        title: Text(title, style: TextStyle(color: fg, fontWeight: FontWeight.w600)),
+        title: Text(
+          title,
+          style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+        ),
         subtitle: Text(subtitle),
         trailing: Icon(Icons.chevron_right, color: c.textMuted),
         onTap: onTap,

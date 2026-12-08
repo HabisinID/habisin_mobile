@@ -9,6 +9,7 @@ import 'models/user.dart';
 /// Mengsinkronkan [currentRole] di `core/session.dart` setelah login, registrasi, atau `GET /api/auth/me`.
 class AuthStore extends LoadNotifier<User?> {
   bool _restored = false;
+  int _accountGeneration = 0;
 
   User? get user => data;
   bool get isAuthenticated => data != null;
@@ -29,13 +30,16 @@ class AuthStore extends LoadNotifier<User?> {
     if (_restored) return;
     _restored = true;
     await ApiService.instance.restoreSession();
+    final generation = _accountGeneration;
     try {
       final me = await AuthApi.me();
+      if (generation != _accountGeneration) return;
       invalidate();
       commit(me);
       error = null;
       notifyListeners();
     } on ApiException catch (e) {
+      if (generation != _accountGeneration) return;
       if (e.needsLogin && data != null) {
         invalidate();
         data = null;
@@ -55,8 +59,15 @@ class AuthStore extends LoadNotifier<User?> {
     }
   }
 
-  Future<User> login({required String username, required String password}) async {
-    final loggedIn = await AuthApi.login(username: username, password: password);
+  Future<User> login({
+    required String username,
+    required String password,
+  }) async {
+    final loggedIn = await AuthApi.login(
+      username: username,
+      password: password,
+    );
+    _accountGeneration++;
     await TicketCache.clear();
     invalidate();
     commit(loggedIn);
@@ -79,6 +90,7 @@ class AuthStore extends LoadNotifier<User?> {
       password: password,
       role: role,
     );
+    _accountGeneration++;
     await TicketCache.clear();
     invalidate();
     commit(created);
@@ -92,11 +104,13 @@ class AuthStore extends LoadNotifier<User?> {
     required String email,
     bool removePicture = false,
   }) async {
+    final generation = _accountGeneration;
     final updated = await AuthApi.updateProfile(
       name: name,
       email: email,
       removePicture: removePicture,
     );
+    if (generation != _accountGeneration) return updated;
     invalidate();
     commit(updated);
     error = null;
@@ -117,17 +131,22 @@ class AuthStore extends LoadNotifier<User?> {
   }
 
   Future<void> logout() async {
-    await AuthApi.logout();
-    await TicketCache.clear();
-    invalidate();
-    data = null;
-    error = null;
-    currentRole.value = Role.pembeli;
-    notifyListeners();
+    _accountGeneration++;
+    try {
+      await AuthApi.logout();
+    } finally {
+      await TicketCache.clear();
+      invalidate();
+      data = null;
+      error = null;
+      currentRole.value = Role.pembeli;
+      notifyListeners();
+    }
   }
 
   Future<void> deleteAccount(String password) async {
     await AuthApi.deleteAccount(password);
+    _accountGeneration++;
     await TicketCache.clear();
     invalidate();
     data = null;
