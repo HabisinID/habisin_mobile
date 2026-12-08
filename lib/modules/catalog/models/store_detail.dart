@@ -10,17 +10,23 @@ class StoreDayHours {
   final String? open;
   final String? close;
   final bool closed;
+  final List<({String start, String end})> sessions;
 
   const StoreDayHours({
     required this.day,
     this.open,
     this.close,
     this.closed = false,
+    this.sessions = const [],
   });
 
   /// Format tampilan jam, mis. "06.00 – 21.00" atau "Tutup".
   String get formatted {
-    if (closed || open == null || close == null || open!.isEmpty || close!.isEmpty) {
+    if (closed) return 'Tutup';
+    if (sessions.isNotEmpty) {
+      return sessions.map((s) => '${_shortClock(s.start)} – ${_shortClock(s.end)}').join(', ');
+    }
+    if (open == null || close == null || open!.isEmpty || close!.isEmpty) {
       return 'Tutup';
     }
     return '${_shortClock(open!)} – ${_shortClock(close!)}';
@@ -116,6 +122,43 @@ class StoreDetail {
       ('saturday', 'Sabtu'),
       ('sunday', 'Minggu'),
     ];
+    if (raw is List && raw.isNotEmpty) {
+      final byDay = <int, Map<String, dynamic>>{};
+      for (final entry in raw.whereType<Map<String, dynamic>>()) {
+        final day = (entry['day'] as num?)?.toInt();
+        if (day != null && day >= 0 && day < 7) {
+          byDay[day] = entry;
+        }
+      }
+      if (byDay.isNotEmpty) {
+        return [
+          for (var i = 0; i < 7; i++)
+            () {
+              final entry = byDay[i];
+              final label = dayKeys[i].$2;
+              if (entry == null) {
+                return StoreDayHours(day: label, closed: true);
+              }
+              final enabled = entry['enabled'] as bool? ?? true;
+              final rawSessions = entry['sessions'];
+              final sessions = rawSessions is List
+                  ? [
+                      for (final s in rawSessions.whereType<Map<String, dynamic>>())
+                        if (s['start'] != null && s['end'] != null)
+                          (start: s['start'].toString(), end: s['end'].toString()),
+                    ]
+                  : <({String start, String end})>[];
+              return StoreDayHours(
+                day: label,
+                open: sessions.isNotEmpty ? sessions.first.start : null,
+                close: sessions.isNotEmpty ? sessions.last.end : null,
+                closed: !enabled || sessions.isEmpty,
+                sessions: sessions,
+              );
+            }(),
+        ];
+      }
+    }
     if (raw is Map) {
       return [
         for (final (key, label) in dayKeys)

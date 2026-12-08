@@ -56,6 +56,7 @@ class OrderApi {
   static Future<({List<Reservation> orders, int count, Map<String, int> counts})> partnerOrders({
     required String status,
     required int limit,
+    int? storeId,
     String? from,
     String? to,
   }) async {
@@ -66,6 +67,7 @@ class OrderApi {
     for (var page = 1;; page++) {
       final query = Uri(queryParameters: {
         'status': status,
+        if (storeId != null) 'store_id': '$storeId',
         if (page > 1) 'page': '$page',
         'page_size': '$size',
         'from': ?from,
