@@ -49,9 +49,8 @@ class _SessionBootstrapState extends State<_SessionBootstrap> {
   @override
   void initState() {
     super.initState();
-    Future<void>.microtask(() {
-      if (mounted) context.read<AuthStore>().restoreSession();
-    });
+    // Mulai pemulihan sesi secara sinkron agar request awal dari HomeShell menunggunya.
+    context.read<AuthStore>().restoreSession();
   }
 
   @override

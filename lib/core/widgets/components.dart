@@ -629,7 +629,7 @@ void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(c
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(message)));
 
-/// Gagal memuat: ajakan masuk bila server menolak sesi, selain itu coba lagi.
+/// Gagal memuat: ajakan masuk bila server menolak sesi, menunggu persetujuan bila mitra belum disetujui, selain itu coba lagi.
 class LoadError extends StatelessWidget {
   const LoadError(this.error, {super.key, required this.onRetry});
 
@@ -639,7 +639,16 @@ class LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!error.needsLogin) return StateView.error(message: error.message, onAction: onRetry);
-    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain (mis. mitra belum disetujui) dipakai apa adanya.
+    if (error.status == 403 && error.message.toLowerCase().contains('disetujui')) {
+      return StateView(
+        icon: Icons.hourglass_top_outlined,
+        title: 'Menunggu persetujuan admin',
+        message: error.message,
+        action: 'Muat ulang status',
+        onAction: onRetry,
+      );
+    }
+    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain dipakai apa adanya.
     final anonymous = error.message.startsWith('Authentication credentials');
     return StateView(
       icon: Icons.lock_outline,
