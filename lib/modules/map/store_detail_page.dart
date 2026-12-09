@@ -11,6 +11,7 @@ import '../catalog/catalog_store.dart';
 import '../catalog/listing_detail_page.dart';
 import '../catalog/models/listing.dart';
 import '../catalog/models/store_detail.dart';
+import '../review/store_reviews_page.dart';
 
 /// Halaman Profil Toko Publik (Modul 4, design.pen 16a–16a-3).
 /// Menampilkan header toko, daftar listing aktif, mini peta OSM, jam buka, dan ulasan pembeli.
@@ -36,6 +37,7 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
   bool _loading = true;
   ApiException? _error;
   int _loadGen = 0; // Penanda generasi request agar respons lama tidak menimpa data terbaru
+  String _reviewSort = 'newest';
 
   @override
   void initState() {
@@ -596,21 +598,21 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final overview = _reviews;
-    final list = overview?.reviews ?? const <StoreReviewItem>[];
+    final list = [...?overview?.reviews]
+      ..sort((a, b) => switch (_reviewSort) {
+        'high' => b.rating.compareTo(a.rating),
+        'low' => a.rating.compareTo(b.rating),
+        _ => _compareReviewDates(a.createdAt, b.createdAt),
+      });
+    final counts = [
+      for (var star = 1; star <= 5; star++)
+        list.where((review) => review.rating == star).length,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(child: SectionHeader('Ulasan pembeli')),
-            if (overview != null && overview.reviewCount > 0 && overview.averageRating != null)
-              Text(
-                '${overview.averageRating!.toStringAsFixed(1).replaceAll('.', ',')} ★ (${overview.reviewCount})',
-                style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: c.text),
-              ),
-          ],
-        ),
+        const SectionHeader('Ulasan pembeli'),
         const SizedBox(height: AppSpace.sm),
         if (_reviewsFailed)
           Container(
@@ -633,7 +635,20 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
               ],
             ),
           )
-        else if (list.isEmpty)
+        else ...[
+          if (overview != null) _buildRatingSummary(overview, counts, c),
+          const SizedBox(height: AppSpace.md),
+          if (list.isNotEmpty)
+            Wrap(
+              spacing: AppSpace.sm,
+              children: [
+                _reviewSortChip('newest', 'Terbaru'),
+                _reviewSortChip('high', 'Tertinggi'),
+                _reviewSortChip('low', 'Terendah'),
+              ],
+            ),
+          const SizedBox(height: AppSpace.md),
+          if (list.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(AppSpace.lg),
@@ -647,47 +662,209 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
               style: t.bodySmall?.copyWith(color: c.textMuted),
             ),
           )
-        else
-          for (final review in list.take(5))
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: AppSpace.sm),
-              padding: const EdgeInsets.all(AppSpace.md),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: c.divider),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text(review.userName, style: t.titleSmall)),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.star_rounded, size: 16, color: c.warning),
-                          const SizedBox(width: 2),
-                          Text('${review.rating}', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
-                        ],
+          else ...[
+            for (final review in list.take(5)) _buildReviewCard(review, c),
+            if (list.length > 5)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StoreReviewsPage(
+                        storeId: widget.storeId,
+                        storeName: _store?.name ?? 'Toko',
                       ),
-                    ],
+                    ),
                   ),
-                  if (review.listingName.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(review.listingName, style: t.bodySmall?.copyWith(color: c.textMuted)),
-                  ],
-                  if (review.comment.isNotEmpty) ...[
-                    const SizedBox(height: AppSpace.xs),
-                    Text(review.comment, style: t.bodyMedium),
-                  ],
-                ],
+                  icon: const Icon(Icons.keyboard_arrow_down),
+                  label: Text('Lihat ${list.length - 5} ulasan lainnya'),
+                ),
               ),
-            ),
+          ],
+        ],
       ],
     );
   }
+
+  Widget _buildRatingSummary(
+    StoreReviewOverview overview,
+    List<int> counts,
+    AppColors c,
+  ) =>
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      overview.averageRating
+                              ?.toStringAsFixed(1)
+                              .replaceAll('.', ',') ??
+                          '—',
+                      style: Theme.of(context).textTheme.displaySmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Row(
+                      children: [
+                        for (var star = 1; star <= 5; star++)
+                          Icon(
+                            Icons.star,
+                            size: 17,
+                            color: overview.averageRating != null &&
+                                    star <= overview.averageRating!.round()
+                                ? c.sticker
+                                : c.divider,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      'dari ${overview.reviewCount} ulasan',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  children: [
+                    for (var star = 5; star >= 1; star--)
+                      _ratingDistributionRow(
+                        star,
+                        counts[star - 1],
+                        overview.reviewCount,
+                        c,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _ratingDistributionRow(
+    int star,
+    int count,
+    int total,
+    AppColors c,
+  ) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 14,
+              child: Text('$star', style: Theme.of(context).textTheme.labelSmall),
+            ),
+            Icon(Icons.star_outline, size: 14, color: c.textMuted),
+            const SizedBox(width: AppSpace.xs),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                child: LinearProgressIndicator(
+                  minHeight: 7,
+                  value: total == 0 ? 0 : count / total,
+                  color: c.primary,
+                  backgroundColor: c.divider,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 30,
+              child: Text(
+                '$count',
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: c.textMuted),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _reviewSortChip(String value, String label) => ChoiceChip(
+    label: Text(label),
+    selected: _reviewSort == value,
+    onSelected: (_) => setState(() => _reviewSort = value),
+  );
+
+  Widget _buildReviewCard(StoreReviewItem review, AppColors c) {
+    final t = Theme.of(context).textTheme;
+    final date = review.createdAt?.toLocal();
+    final dateLabel = date == null
+        ? ''
+        : ' · ${date.day} ${_monthName(date.month)}';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: AppSpace.sm),
+      padding: const EdgeInsets.all(AppSpace.md),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: c.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(review.userName, style: t.titleSmall)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var star = 1; star <= 5; star++)
+                    Icon(
+                      star <= review.rating ? Icons.star : Icons.star_border,
+                      size: 16,
+                      color: c.sticker,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (review.listingName.isNotEmpty || dateLabel.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              '${review.listingName}$dateLabel',
+              style: t.bodySmall?.copyWith(color: c.textMuted),
+            ),
+          ],
+          if (review.comment.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.sm),
+            Text(review.comment, style: t.bodyMedium),
+          ],
+        ],
+      ),
+    );
+  }
+
+  int _compareReviewDates(DateTime? a, DateTime? b) {
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    return (b ?? epoch).compareTo(a ?? epoch);
+  }
+
+  String _monthName(int month) => const [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ][month - 1];
 
   /// Seksi tentang toko (deskripsi singkat dari mitra).
   Widget _buildAboutSection(BuildContext context, StoreDetail store) {
