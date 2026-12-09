@@ -515,7 +515,10 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
       if (error is ApiException) {
         return LoadError(error, onRetry: fetchListings);
       }
-      return StateView.error(message: error.toString(), onAction: fetchListings);
+      return StateView.error(
+        message: error.toString(),
+        onAction: fetchListings,
+      );
     }
     final visible = _visibleListings;
     final total = listings.where((item) => !_deleted(item)).length;

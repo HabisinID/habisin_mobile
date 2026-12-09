@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import 'moderation_api.dart';
@@ -21,7 +22,7 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   int _refreshRequestId = 0;
   bool _isLoading = false;
   bool _isSubmitting = false;
-  String? _error;
+  Object? _error;
   int? _selectedId;
 
   final List<Map<String, dynamic>> partners = _useDummy
@@ -156,7 +157,7 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
       });
     } catch (e) {
       if (!mounted || requestId != _refreshRequestId) return;
-      setState(() => _error = e.toString());
+      setState(() => _error = e);
     } finally {
       if (mounted && requestId == _refreshRequestId) {
         setState(() => _isLoading = false);
@@ -477,7 +478,14 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   Widget build(BuildContext context) {
     if (_isLoading) return const StateView.loading();
     if (_error != null) {
-      return StateView.error(message: _error, onAction: fetchPartners);
+      final error = _error;
+      if (error is ApiException) {
+        return LoadError(error, onRetry: fetchPartners);
+      }
+      return StateView.error(
+        message: error.toString(),
+        onAction: fetchPartners,
+      );
     }
     final pending = _pending;
     Map<String, dynamic>? selected;

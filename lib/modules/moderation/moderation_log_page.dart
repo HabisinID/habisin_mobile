@@ -130,6 +130,9 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
 
     String targetName = existingLog?['target_name'] ?? '';
     String reason = existingLog?['reason'] ?? '';
+    final originalAction = actionType;
+    final originalTarget = targetName.trim();
+    final originalReason = reason.trim();
 
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -212,7 +215,11 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
                   ),
                   onChanged: (value) => reason = value,
                   validator: (value) {
-                    final length = (value ?? '').trim().characters.length;
+                    final text = (value ?? '').trim();
+                    if (existingLog != null && text == originalReason) {
+                      return null;
+                    }
+                    final length = text.characters.length;
                     if (length < 20) {
                       return 'Alasan minimal 20 karakter';
                     }
@@ -239,10 +246,31 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
                           if (!formKey.currentState!.validate()) {
                             return;
                           }
-                          Navigator.pop(sheetContext, {
-                            'action_type': actionType,
-                            'target_name': targetName.trim(),
-                            'reason': reason.trim(),
+                          if (_isLoading || _isSubmitting) {
+                            showMessage(
+                              sheetContext,
+                              'Data sedang dimuat ulang. Silakan coba lagi.',
+                            );
+                            return;
+                          }
+                          if (selectedId != null &&
+                              !logs.any((item) => item['id'] == selectedId)) {
+                            showMessage(
+                              sheetContext,
+                              'Catatan tidak lagi tersedia.',
+                            );
+                            return;
+                          }
+                          Navigator.pop(sheetContext, <String, dynamic>{
+                            if (selectedId == null ||
+                                actionType != originalAction)
+                              'action_type': actionType,
+                            if (selectedId == null ||
+                                targetName.trim() != originalTarget)
+                              'target_name': targetName.trim(),
+                            if (selectedId == null ||
+                                reason.trim() != originalReason)
+                              'reason': reason.trim(),
                           });
                         },
                       ),
@@ -260,14 +288,11 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       return;
     }
 
-    if (_isLoading) {
-      showMessage(context, 'Data sedang dimuat ulang. Silakan coba lagi.');
-      return;
-    }
+    if (result.isEmpty) return;
     final currentIndex = selectedId == null
         ? -1
         : logs.indexWhere((item) => item['id'] == selectedId);
-    if (selectedId != null && currentIndex == -1) {
+    if (_useDummy && selectedId != null && currentIndex == -1) {
       showMessage(context, 'Catatan tidak lagi tersedia.');
       return;
     }
