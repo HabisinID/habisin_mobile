@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../listing/partner_listing_store.dart';
 import '../map/store_detail_page.dart';
 import 'models/partner_store.dart';
 import 'partner_store_notifier.dart';
@@ -32,10 +33,12 @@ class _StorePageState extends State<StorePage> {
   }
 
   Future<void> _openForm({PartnerStore? store}) async {
-    await Navigator.push<PartnerStore>(
+    final saved = await Navigator.push<PartnerStore>(
       context,
       MaterialPageRoute(builder: (_) => StoreFormPage(store: store)),
     );
+    if (saved == null || !mounted) return;
+    await context.read<PartnerListingStore>().load();
   }
 
   Future<void> _toggleOpen(PartnerStore store) async {
