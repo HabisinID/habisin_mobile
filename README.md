@@ -11,7 +11,7 @@ Aplikasi mobile (Flutter) dari **HABISIN**, versi mobile dari [proyek tengah sem
 | Situs web | https://habisin-id.vercel.app |
 | Desain Figma | https://drive.google.com/file/d/1AQWbiHPUj_Jt5dp4DpWf7CY2l5TZgpHo/view?usp=sharing |
 | Unduh APK | https://github.com/HabisinID/habisin_mobile/releases/download/v1.0.0/app-release.apk |
-| Video Promosi | http://ristek.link/habisin-video-promosi |
+| Video Promosi | https://ristek.link/habisin-video-promosi |
 
 ---
 
