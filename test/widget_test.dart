@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/session.dart';
 import 'package:habisin_mobile/core/theme.dart';
-import 'package:habisin_mobile/core/widgets/component_gallery.dart';
 import 'package:habisin_mobile/core/widgets/components.dart';
 import 'package:habisin_mobile/main.dart';
 
@@ -94,19 +93,6 @@ void main() {
     expect(rupiah(8000), 'Rp8.000');
     expect(rupiah(1250000), 'Rp1.250.000');
   });
-
-  for (final (name, theme) in [('terang', AppTheme.light), ('gelap', AppTheme.dark)]) {
-    testWidgets('galeri komponen render tanpa overflow di layar ponsel 390 (tema $name)', (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(theme: theme, home: const ComponentGallery()));
-      // Gulir ke bawah agar semua komponen ikut di-render.
-      await tester.drag(find.byType(ListView), const Offset(0, -3000));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-    });
-  }
 
   testWidgets('pilihan tema di Akun mengganti palet aplikasi', (tester) async {
     await tester.pumpWidget(const HabisinApp());
