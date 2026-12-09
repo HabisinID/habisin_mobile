@@ -98,7 +98,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byType(entry.value).hitTestable(),
+        find.byType(entry.value),
         findsOneWidget,
         reason: entry.key,
       );

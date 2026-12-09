@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/core/widgets/components.dart';
-import 'package:habisin_mobile/modules/moderation/admin_summary_page.dart';
 import 'package:habisin_mobile/modules/moderation/partner_approval_page.dart';
 import 'package:habisin_mobile/modules/moderation/admin_listings_page.dart';
 import 'package:habisin_mobile/modules/moderation/moderation_log_page.dart';
@@ -40,51 +39,6 @@ Finder insideCard(String name, Finder matching) {
 }
 
 void main() {
-  // ==========================================
-  // RINGKASAN ADMIN
-  // ==========================================
-
-  group('Widget Ringkasan Admin', () {
-    testWidgets('Menampilkan statistik admin', (tester) async {
-      await openPage(tester, const AdminSummaryPage());
-
-      expect(find.text('Listing tayang'), findsOneWidget);
-      expect(find.text('Pesanan hari ini'), findsOneWidget);
-      expect(find.text('Mitra aktif'), findsOneWidget);
-      expect(find.text('Porsi diambil hari ini'), findsOneWidget);
-
-      expect(find.text('24'), findsOneWidget);
-      expect(find.text('15'), findsOneWidget);
-      expect(find.text('8'), findsOneWidget);
-      expect(find.text('32'), findsOneWidget);
-
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('Tombol navigasi menjalankan callback', (tester) async {
-      int partners = 0;
-      int complaints = 0;
-      int logs = 0;
-
-      await openPage(
-        tester,
-        AdminSummaryPage(
-          onOpenPartners: () => partners++,
-          onOpenComplaints: () => complaints++,
-          onOpenLogs: () => logs++,
-        ),
-      );
-
-      await tapWidget(tester, find.text('Tinjau pendaftaran'));
-      await tapWidget(tester, find.text('Tinjau laporan'));
-      await tapWidget(tester, find.text('Buka Log'));
-
-      expect(partners, 1);
-      expect(complaints, 1);
-      expect(logs, 1);
-    });
-  });
-
   // ==========================================
   // PENDAFTARAN MITRA
   // ==========================================

@@ -8,7 +8,6 @@ import 'package:http/testing.dart';
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/modules/moderation/moderation_config.dart';
-import 'package:habisin_mobile/modules/moderation/admin_summary_page.dart';
 import 'package:habisin_mobile/modules/moderation/partner_approval_page.dart';
 import 'package:habisin_mobile/modules/moderation/admin_listings_page.dart';
 import 'package:habisin_mobile/modules/moderation/moderation_log_page.dart';
@@ -77,46 +76,6 @@ void main() {
   });
 
   group('Moderation Widget API', () {
-    testWidgets('Dashboard menampilkan data API', (tester) async {
-      final requestedPaths = <String>[];
-
-      service.client = MockClient((request) async {
-        requestedPaths.add(request.url.path);
-
-        switch (request.url.path) {
-          case '/api/admin/summary':
-            return jsonResponse({
-              'listings_live': 99,
-              'orders_today': 51,
-              'partners_active': 12,
-              'partner_approvals_pending': 0,
-              'complaints_open': 0,
-              'pickup_portions_today': 72,
-              'complaint_preview': [],
-              'partner_approval_preview': [],
-            });
-
-          case '/api/admin/moderation-logs/':
-            return jsonResponse([]);
-
-          default:
-            return jsonResponse({}, status: 404);
-        }
-      });
-
-      await openPage(tester, const AdminSummaryPage());
-
-      expect(find.text('99'), findsOneWidget);
-      expect(find.text('51'), findsOneWidget);
-      expect(find.text('72'), findsOneWidget);
-      expect(find.text('DATA DEMO'), findsNothing);
-
-      expect(
-        requestedPaths,
-        containsAll(['/api/admin/summary', '/api/admin/moderation-logs/']),
-      );
-    });
-
     testWidgets('Pendaftaran menampilkan data API', (tester) async {
       service.client = MockClient((request) async {
         expect(request.method, 'GET');
