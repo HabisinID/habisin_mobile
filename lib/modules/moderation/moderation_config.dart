@@ -3,6 +3,6 @@ class ModerationConfig {
 
   static const bool useDummy = bool.fromEnvironment(
     'MODERATION_USE_DUMMY',
-    defaultValue: true,
+    defaultValue: false,
   );
 }
