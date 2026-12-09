@@ -219,14 +219,17 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Tiket')),
-      body: RefreshIndicator(
-        onRefresh: refresh,
-        // Ponsel: status → struk → lokasi. Tablet: struk di kiri, sisanya di kanan (desain desktop).
-        child: ResponsiveColumns(
-          narrow: [...status, receipt, ...rest],
-          left: [receipt],
-          right: [...status, ...rest],
-          rightWidth: 420,
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          onRefresh: refresh,
+          // Ponsel: status → struk → lokasi. Tablet: struk di kiri, sisanya di kanan (desain desktop).
+          child: ResponsiveColumns(
+            narrow: [...status, receipt, ...rest],
+            left: [receipt],
+            right: [...status, ...rest],
+            rightWidth: 420,
+          ),
         ),
       ),
     );

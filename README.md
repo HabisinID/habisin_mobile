@@ -307,7 +307,6 @@ lib/
 │   └── widgets/
 │       ├── home_shell.dart       # Scaffold utama: bottom navigation per peran
 │       ├── components.dart       # Komponen reusable dari design.pen
-│       ├── component_gallery.dart# Galeri semua komponen (Akun → Galeri komponen)
 │       └── module_page.dart      # Kerangka halaman modul sementara
 └── modules/                      # Satu folder per modul, dikerjakan pemiliknya
     ├── auth/          (M1)   ├── moderation/   (M6)
@@ -345,13 +344,11 @@ Tema dan komponen di `lib/core/` sudah disamakan dengan frame **Fondasi · Brief
 
 Komponen bawaan Material (`FilledButton`, `OutlinedButton`, `TextFormField`, `FilterChip`, `SegmentedButton`, `Card`, `AppBar`, `SnackBar`, bottom sheet, dialog) juga sudah ditata lewat `AppTheme`, sehingga otomatis mengikuti desain.
 
-Untuk melihat semua komponen, jalankan aplikasi lalu buka **Akun → Galeri komponen (dev)**.
-
 **Mode gelap.** Aplikasi mengikuti setelan sistem secara default; pengguna bisa memilih **Sistem / Terang / Gelap** di halaman Akun. Palet gelap diambil dari variabel mode `dark` di `design.pen`. Selama halaman memakai `AppColors.of(context)` dan `Theme.of(context)`, halaman itu otomatis mendukung mode gelap tanpa kode tambahan. Pengecualian sesuai desain: peta OSM dan `Sticker` tetap terang di mode gelap.
 
 Setiap anggota cukup bekerja di folder modulnya sendiri sehingga konflik *merge* minimal. Tab baru didaftarkan di `core/widgets/home_shell.dart`; halaman di luar tab di `core/routes.dart`. Komponen baru yang dipakai lebih dari satu modul ditambahkan ke `core/widgets/components.dart` lewat PR.
 
-Tes navigasi ada di `test/widget_test.dart`. Tes ini membuka semua tab untuk ketiga peran, toggle Peta/Daftar, halaman di luar tab (lalu kembali), penggantian peran, pilihan tema, format `rupiah()`, dan galeri komponen tanpa *overflow* di layar 390 px (tema terang dan gelap). Jalankan dengan `flutter test`.
+Tes navigasi ada di `test/widget_test.dart`. Tes ini membuka semua tab untuk ketiga peran, toggle Peta/Daftar, halaman di luar tab (lalu kembali), penggantian peran, pilihan tema, dan format `rupiah()`. Jalankan dengan `flutter test`.
 
 ---
 

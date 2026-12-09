@@ -1,6 +1,6 @@
 /// Komponen reusable dari design.pen (frame "Fondasi · Komponen").
 /// Import satu file ini: `import '../../core/widgets/components.dart';`
-/// Lihat semuanya di halaman Akun → "Galeri komponen".
+/// Komponen UI bersama untuk seluruh modul aplikasi.
 library;
 
 import 'dart:math' as math;
