@@ -8,9 +8,9 @@ import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../catalog/catalog_store.dart';
+import '../catalog/listing_detail_page.dart';
 import '../catalog/models/listing.dart';
 import '../catalog/models/store_detail.dart';
-import '../order/order_summary_page.dart';
 
 /// Halaman Profil Toko Publik (Modul 4, design.pen 16a–16a-3).
 /// Menampilkan header toko, daftar listing aktif, mini peta OSM, jam buka, dan ulasan pembeli.
@@ -397,24 +397,27 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
 
   Widget _buildListingItem(BuildContext context, Listing item) {
     final ratio = item.pickupEnd != null ? (item.timeLeft.inMinutes / 180).clamp(0.0, 1.0) : 1.0;
-    return ListingRow(
-      title: item.name,
-      shop: item.category,
-      deadline: item.deadlineFormatted,
-      price: item.price,
-      normalPrice: item.originalPrice > 0 ? item.originalPrice : null,
-      stockLabel: '${item.stock} porsi tersisa',
-      imageUrl: item.image,
-      timeLeft: ratio,
-      onTap: () {
-        // Arahkan pembeli langsung ke ringkasan pesanan (Modul 7) lalu muat ulang stok saat kembali
-        Navigator.push<void>(
-          context,
-          MaterialPageRoute(builder: (_) => OrderSummaryPage.create(item)),
-        ).then((_) {
-          if (mounted) _loadStore();
-        });
-      },
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+      child: ListingRow(
+        title: item.name,
+        shop: item.category,
+        deadline: item.deadlineFormatted,
+        price: item.price,
+        normalPrice: item.originalPrice > 0 ? item.originalPrice : null,
+        stockLabel: '${item.stock} porsi tersisa',
+        imageUrl: item.image,
+        timeLeft: ratio,
+        onTap: () {
+          // Buka Detail Produk (2a–2f) lalu muat ulang stok toko saat kembali
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
+          ).then((_) {
+            if (mounted) _loadStore();
+          });
+        },
+      ),
     );
   }
 

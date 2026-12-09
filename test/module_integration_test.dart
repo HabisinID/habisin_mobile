@@ -13,6 +13,7 @@ import 'package:habisin_mobile/core/services/api_service.dart';
 import 'package:habisin_mobile/core/session.dart';
 import 'package:habisin_mobile/core/state.dart';
 import 'package:habisin_mobile/core/theme.dart';
+import 'package:habisin_mobile/core/widgets/components.dart';
 import 'package:habisin_mobile/main.dart';
 import 'package:habisin_mobile/modules/auth/auth_store.dart';
 import 'package:habisin_mobile/modules/auth/models/user.dart';
@@ -304,21 +305,39 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Tambah'));
       await tester.pumpAndSettle();
 
-      // Pilih toko cabang kedua (id: 20)
+      // Pilih toko cabang kedua (id: 20) — chip toko M3 inklusif, default toko pertama terpilih
       await tester.tap(find.text('Toko Roti Margonda').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cabang Beji').last);
       await tester.pumpAndSettle();
 
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(0), 'Croissant Cokelat');
-      await tester.enterText(fields.at(1), '24000');
-      await tester.enterText(fields.at(2), '12000');
-      await tester.enterText(fields.at(3), '3');
-      await tester.enterText(fields.at(4), 'Sisa panggang sore');
-      await tester.enterText(fields.at(6), 'https://example.com/croissant.jpg');
+      // Beralih ke mode URL foto karena default form M3 adalah mode Upload foto
+      final useUrlBtn = find.text('Gunakan URL');
+      await tester.ensureVisible(useUrlBtn);
+      await tester.tap(useUrlBtn);
+      await tester.pumpAndSettle();
 
-      final submitBtn = find.widgetWithText(FilledButton, 'Tambah ke Inventaris');
+      // Isi kolom lewat label AppInput agar tidak bergantung urutan widget
+      Future<void> fill(String label, String value) async {
+        final input = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(AppInput),
+        );
+        await tester.ensureVisible(input);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(of: input, matching: find.byType(TextFormField)),
+          value,
+        );
+      }
+
+      await fill('URL foto makanan', 'https://example.com/croissant.jpg');
+      await fill('Nama makanan', 'Croissant Cokelat');
+      await fill('Harga normal (Rp)', '24000');
+      await fill('Harga sekarang (Rp)', '12000');
+      await fill('Deskripsi makanan (opsional)', 'Sisa panggang sore');
+
+      final submitBtn = find.widgetWithText(AppButton, 'Tayangkan listing');
       await tester.ensureVisible(submitBtn);
       await tester.tap(submitBtn);
       await tester.pumpAndSettle();

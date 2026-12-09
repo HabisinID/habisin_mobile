@@ -157,13 +157,6 @@ class _LoginPageState extends State<LoginPage> {
                   onSelectionChanged: (s) => themeMode.value = s.first,
                 ),
               ),
-              const SizedBox(height: AppSpace.lg),
-              _MenuCard(
-                icon: Icons.palette_outlined,
-                title: 'Galeri komponen (dev)',
-                subtitle: 'Pratinjau komponen UI HABISIN',
-                onTap: () => Navigator.pushNamed(context, AppRoutes.components),
-              ),
               if (user != null) ...[
                 const SizedBox(height: AppSpace.xl),
                 AppButton.secondary(
