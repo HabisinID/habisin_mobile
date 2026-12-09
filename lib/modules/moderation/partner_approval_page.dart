@@ -18,6 +18,7 @@ class PartnerApprovalPage extends StatefulWidget {
 class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   final ModerationApi _api = ModerationApi();
   static const bool _useDummy = ModerationConfig.useDummy;
+  int _refreshRequestId = 0;
   bool _isLoading = false;
   bool _isSubmitting = false;
   String? _error;
@@ -137,7 +138,9 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   }
 
   Future<void> fetchPartners() async {
-    if (_useDummy || _isLoading) return;
+    if (_useDummy || !mounted) return;
+    // Always start a fresh GET; older responses must not overwrite it.
+    final requestId = ++_refreshRequestId;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -145,17 +148,19 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
     try {
       final response = await _api.getPartners();
       final data = ModerationParser.parseList(response);
-      if (!mounted) return;
+      if (!mounted || requestId != _refreshRequestId) return;
       setState(() {
         partners.clear();
         partners.addAll(data);
         if (!_pending.any((p) => p['id'] == _selectedId)) _selectedId = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _refreshRequestId) return;
       setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && requestId == _refreshRequestId) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

@@ -20,6 +20,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
 
   static const bool _useDummy = ModerationConfig.useDummy;
 
+  int _refreshRequestId = 0;
   bool _isLoading = false;
   bool _isSubmitting = false;
   String? _error;
@@ -59,9 +60,9 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       : [];
 
   Future<void> fetchLogs() async {
-    if (_useDummy || _isLoading) {
-      return;
-    }
+    if (_useDummy || !mounted) return;
+    // Always start a fresh GET; older responses must not overwrite it.
+    final requestId = ++_refreshRequestId;
 
     setState(() {
       _isLoading = true;
@@ -73,7 +74,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
 
       final items = ModerationParser.parseList(response);
 
-      if (!mounted) {
+      if (!mounted || requestId != _refreshRequestId) {
         return;
       }
 
@@ -82,7 +83,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
         logs.addAll(items);
       });
     } catch (e) {
-      if (!mounted) {
+      if (!mounted || requestId != _refreshRequestId) {
         return;
       }
 
@@ -90,7 +91,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
         _error = e.toString();
       });
     } finally {
-      if (mounted) {
+      if (mounted && requestId == _refreshRequestId) {
         setState(() {
           _isLoading = false;
         });
