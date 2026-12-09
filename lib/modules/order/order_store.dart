@@ -162,23 +162,50 @@ class PartnerOrderStore extends LoadNotifier<({List<Reservation> orders, int cou
   static const pageStep = 25;
 
   String status = 'paid';
+  int? storeId;
   DateTimeRange? range;
   int pageSize = pageStep;
 
   @override
   Future<({List<Reservation> orders, int count, Map<String, int> counts})> fetch() async {
     String? iso(DateTime? d) => d?.toIso8601String().substring(0, 10);
-    return OrderApi.partnerOrders(status: status, limit: pageSize, from: iso(range?.start), to: iso(range?.end));
+    return OrderApi.partnerOrders(
+      status: status,
+      limit: pageSize,
+      storeId: storeId,
+      from: iso(range?.start),
+      to: iso(range?.end),
+    );
   }
 
   /// Ganti filter: data lama dibuang agar tidak tertukar dengan filter baru.
-  void setFilter({String? status, DateTimeRange? range, bool clearRange = false}) {
+  void setFilter({
+    String? status,
+    int? storeId,
+    bool clearStore = false,
+    DateTimeRange? range,
+    bool clearRange = false,
+  }) {
     this.status = status ?? this.status;
+    if (clearStore) {
+      this.storeId = null;
+    } else if (storeId != null) {
+      this.storeId = storeId;
+    }
     if (range != null || clearRange) this.range = range;
     pageSize = pageStep;
     data = null;
     error = null;
     load();
+  }
+
+  @override
+  void clear() {
+    storeId = null;
+    range = null;
+    status = 'paid';
+    pageSize = pageStep;
+    super.clear();
   }
 
   bool get canLoadMore => (data?.orders.length ?? 0) < (data?.count ?? 0);

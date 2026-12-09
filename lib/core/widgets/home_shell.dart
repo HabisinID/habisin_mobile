@@ -86,8 +86,19 @@ class _RoleShellState extends State<_RoleShell> {
                   ),
               ],
             ),
-      // IndexedStack menjaga state tiap tab (scroll, input) saat berpindah.
-      body: IndexedStack(index: _index, children: [for (final t in tabs) t.page]),
+      // IndexedStack menjaga state tiap tab (scroll, input) saat berpindah;
+      // Visibility memberi tahu AutoRefresh tab mana yang sedang aktif agar polling berhenti saat tersembunyi.
+      body: IndexedStack(
+        index: _index,
+        children: [
+          for (final (i, t) in tabs.indexed)
+            Visibility(
+              visible: i == _index,
+              maintainState: true,
+              child: t.page,
+            ),
+        ],
+      ),
       bottomNavigationBar: BottomNav(
         tabs: [for (final t in tabs) (label: t.label, icon: t.icon)],
         index: _index,
