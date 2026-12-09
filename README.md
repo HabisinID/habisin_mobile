@@ -10,7 +10,8 @@ Aplikasi mobile (Flutter) dari **HABISIN**, versi mobile dari [proyek tengah sem
 | Backend Django (PWS) | https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id |
 | Situs web | https://habisin-id.vercel.app |
 | Desain Figma | https://drive.google.com/file/d/1AQWbiHPUj_Jt5dp4DpWf7CY2l5TZgpHo/view?usp=sharing |
-| Unduh APK | `[TODO: tautan APK — diisi setelah Checkpoint 1]` |
+| Unduh APK | https://github.com/HabisinID/habisin_mobile/releases/download/v1.0.0/app-release.apk |
+| Video Promosi | http://ristek.link/habisin-video-promosi |
 
 ---
 
