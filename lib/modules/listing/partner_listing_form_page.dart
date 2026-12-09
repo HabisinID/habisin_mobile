@@ -293,7 +293,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       final normal = int.tryParse(_originalPriceCtrl.text.trim());
       if (normal == null || normal <= 0) return 'original_price';
       final price = int.tryParse(_priceCtrl.text.trim());
-      if (price == null || price <= 0 || price > 50000 || price >= normal) {
+      if (price == null || price <= 0 || price >= normal) {
         return 'price';
       }
     }
@@ -1657,7 +1657,6 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
                         if (price == null || price <= 0) {
                           return 'Isi harga jual.';
                         }
-                        if (price > 50000) return 'Maksimal Rp50.000.';
                         if (normal > 0 && price >= normal) {
                           return 'Harus < harga normal.';
                         }
