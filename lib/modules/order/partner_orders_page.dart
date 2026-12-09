@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/routes.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../auth/auth_store.dart';
+import '../store/partner_store_notifier.dart';
 import '../verification/cashier_page.dart';
 import 'models/reservation.dart';
 import 'order_store.dart';
@@ -72,10 +75,27 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final auth = context.watch<AuthStore>();
     final store = context.watch<PartnerOrderStore>();
+    final partnerStores = context.watch<PartnerStoreNotifier>();
     final orders = store.data?.orders;
     final counts = store.data?.counts ?? const {};
     final error = store.error;
+
+    if (auth.user != null && !auth.user!.isPartner) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: const StateView(
+            icon: Icons.lock_outline,
+            title: 'Akses ditolak',
+            message: 'Pesanan masuk hanya tersedia untuk akun mitra.',
+          ),
+        ),
+      );
+    }
+
     // Tablet: daftar satu kolom tetap enak dibaca, tidak melebar ke seluruh layar.
     return Align(
       alignment: Alignment.topCenter,
@@ -114,6 +134,29 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
                 ],
               ),
             ),
+            if (partnerStores.stores.length > 1)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+                child: Row(
+                  children: [
+                    AppChip(
+                      'Semua toko',
+                      selected: store.storeId == null,
+                      onSelected: (_) => store.setFilter(clearStore: true),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    for (final s in partnerStores.stores) ...[
+                      AppChip(
+                        s.name,
+                        selected: store.storeId == s.id,
+                        onSelected: (_) => store.setFilter(storeId: s.id),
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                    ],
+                  ],
+                ),
+              ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
@@ -133,7 +176,7 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
             Expanded(
               child: orders == null
                   ? (error == null ? loadingView : LoadError(error, onRetry: refresh))
-                  : RefreshIndicator(onRefresh: refresh, child: _list(context, store, orders)),
+                  : RefreshIndicator(onRefresh: refresh, child: _list(context, store, partnerStores, orders)),
             ),
           ],
         ),
@@ -141,7 +184,12 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
     );
   }
 
-  Widget _list(BuildContext context, PartnerOrderStore store, List<Reservation> orders) {
+  Widget _list(
+    BuildContext context,
+    PartnerOrderStore store,
+    PartnerStoreNotifier partnerStores,
+    List<Reservation> orders,
+  ) {
     final error = store.error;
     final t = Theme.of(context).textTheme;
     final rows = <Widget>[];
@@ -169,11 +217,19 @@ class _PartnerOrdersPageState extends State<PartnerOrdersPage> with AutoRefresh 
             child: ErrorBand(error.message),
           ),
         if (orders.isEmpty)
-          const StateView(
-            icon: Icons.inbox_outlined,
-            title: 'Belum ada pesanan pada filter ini.',
-            message: 'Ubah status atau rentang tanggal untuk melihat pesanan lain.',
-          ),
+          partnerStores.data != null && partnerStores.stores.isEmpty
+              ? StateView(
+                  icon: Icons.storefront_outlined,
+                  title: 'Belum ada toko terdaftar',
+                  message: 'Daftarkan toko dan tambahkan listing agar pesanan pembeli bisa masuk.',
+                  action: 'Daftarkan toko',
+                  onAction: () => Navigator.pushNamed(context, AppRoutes.store),
+                )
+              : const StateView(
+                  icon: Icons.inbox_outlined,
+                  title: 'Belum ada pesanan pada filter ini.',
+                  message: 'Ubah status atau rentang tanggal untuk melihat pesanan lain.',
+                ),
         ...rows,
         if (store.canLoadMore)
           Padding(
