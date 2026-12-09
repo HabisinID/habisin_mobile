@@ -10,6 +10,7 @@ import 'models/user.dart';
 class AuthStore extends LoadNotifier<User?> {
   bool _restored = false;
   int _accountGeneration = 0;
+  bool _logoutPending = false;
 
   User? get user => data;
   bool get isAuthenticated => data != null;
@@ -63,10 +64,13 @@ class AuthStore extends LoadNotifier<User?> {
     required String username,
     required String password,
   }) async {
+    _ensureAccountMutationAllowed();
+    final generation = _accountGeneration;
     final loggedIn = await AuthApi.login(
       username: username,
       password: password,
     );
+    if (generation != _accountGeneration || _logoutPending) return loggedIn;
     _accountGeneration++;
     await TicketCache.clear();
     invalidate();
@@ -83,6 +87,8 @@ class AuthStore extends LoadNotifier<User?> {
     required String password,
     required String role,
   }) async {
+    _ensureAccountMutationAllowed();
+    final generation = _accountGeneration;
     final created = await AuthApi.register(
       name: name,
       username: username,
@@ -90,6 +96,7 @@ class AuthStore extends LoadNotifier<User?> {
       password: password,
       role: role,
     );
+    if (generation != _accountGeneration || _logoutPending) return created;
     _accountGeneration++;
     await TicketCache.clear();
     invalidate();
@@ -104,6 +111,7 @@ class AuthStore extends LoadNotifier<User?> {
     required String email,
     bool removePicture = false,
   }) async {
+    _ensureAccountMutationAllowed();
     final generation = _accountGeneration;
     final updated = await AuthApi.updateProfile(
       name: name,
@@ -122,8 +130,9 @@ class AuthStore extends LoadNotifier<User?> {
     required String oldPassword,
     required String newPassword,
     required String newPasswordConfirm,
-  }) {
-    return AuthApi.changePassword(
+  }) async {
+    _ensureAccountMutationAllowed();
+    await AuthApi.changePassword(
       oldPassword: oldPassword,
       newPassword: newPassword,
       newPasswordConfirm: newPasswordConfirm,
@@ -131,20 +140,27 @@ class AuthStore extends LoadNotifier<User?> {
   }
 
   Future<void> logout() async {
+    _logoutPending = true;
     _accountGeneration++;
     try {
       await AuthApi.logout();
     } finally {
-      await TicketCache.clear();
-      invalidate();
-      data = null;
-      error = null;
-      currentRole.value = Role.pembeli;
-      notifyListeners();
+      _accountGeneration++;
+      try {
+        await TicketCache.clear();
+      } finally {
+        invalidate();
+        data = null;
+        error = null;
+        currentRole.value = Role.pembeli;
+        _logoutPending = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> deleteAccount(String password) async {
+    _ensureAccountMutationAllowed();
     await AuthApi.deleteAccount(password);
     _accountGeneration++;
     await TicketCache.clear();
@@ -153,5 +169,9 @@ class AuthStore extends LoadNotifier<User?> {
     error = null;
     currentRole.value = Role.pembeli;
     notifyListeners();
+  }
+
+  void _ensureAccountMutationAllowed() {
+    if (_logoutPending) throw StateError('Logout is still in progress.');
   }
 }

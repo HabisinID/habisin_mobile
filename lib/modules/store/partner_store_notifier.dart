@@ -40,17 +40,20 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
     }
   }
 
-  void _upsert(PartnerStore store) {
+  void _upsert(PartnerStore store, {required int? selectionAtRequestStart}) {
     invalidate();
     final current = [...stores];
     final idx = current.indexWhere((s) => s.id == store.id);
     if (idx < 0) {
       current.add(store);
+      _selectedStoreId = store.id;
     } else {
       current[idx] = store;
+      if (_selectedStoreId == selectionAtRequestStart) {
+        _selectedStoreId = store.id;
+      }
     }
     data = current;
-    _selectedStoreId = store.id;
     error = null;
     notifyListeners();
   }
@@ -60,17 +63,23 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
     required Map<String, dynamic> payload,
   }) async {
     final epoch = _sessionEpoch;
+    final selectionAtRequestStart = _selectedStoreId;
     final saved = existing == null
         ? await StoreApi.createStore(payload)
         : await StoreApi.updateStore(existing.id, payload);
-    if (epoch == _sessionEpoch) _upsert(saved);
+    if (epoch == _sessionEpoch) {
+      _upsert(saved, selectionAtRequestStart: selectionAtRequestStart);
+    }
     return saved;
   }
 
   Future<PartnerStore> toggleOpen(PartnerStore store) async {
     final epoch = _sessionEpoch;
+    final selectionAtRequestStart = _selectedStoreId;
     final updated = await StoreApi.toggleOpen(store);
-    if (epoch == _sessionEpoch) _upsert(updated);
+    if (epoch == _sessionEpoch) {
+      _upsert(updated, selectionAtRequestStart: selectionAtRequestStart);
+    }
     return updated;
   }
 
@@ -79,8 +88,11 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
     String confirmationName,
   ) async {
     final epoch = _sessionEpoch;
+    final selectionAtRequestStart = _selectedStoreId;
     final updated = await StoreApi.closeStore(store.id, confirmationName);
-    if (epoch == _sessionEpoch) _upsert(updated);
+    if (epoch == _sessionEpoch) {
+      _upsert(updated, selectionAtRequestStart: selectionAtRequestStart);
+    }
     return updated;
   }
 
