@@ -24,7 +24,7 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
   int _refreshRequestId = 0;
   bool _isLoading = false;
   bool _isSubmitting = false;
-  String? _error;
+  Object? _error;
   String _query = '';
   String _filter = 'Semua';
   String _sort = 'Terbaru';
@@ -159,7 +159,7 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
       });
     } catch (e) {
       if (!mounted || requestId != _refreshRequestId) return;
-      setState(() => _error = e.toString());
+      setState(() => _error = e);
     } finally {
       if (mounted && requestId == _refreshRequestId) {
         setState(() => _isLoading = false);
@@ -511,7 +511,11 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
     final t = Theme.of(context).textTheme;
     if (_isLoading) return const StateView.loading();
     if (_error != null) {
-      return StateView.error(message: _error, onAction: fetchListings);
+      final error = _error;
+      if (error is ApiException) {
+        return LoadError(error, onRetry: fetchListings);
+      }
+      return StateView.error(message: error.toString(), onAction: fetchListings);
     }
     final visible = _visibleListings;
     final total = listings.where((item) => !_deleted(item)).length;

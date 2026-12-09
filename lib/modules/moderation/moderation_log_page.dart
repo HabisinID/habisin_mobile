@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import 'moderation_api.dart';
@@ -23,7 +24,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   int _refreshRequestId = 0;
   bool _isLoading = false;
   bool _isSubmitting = false;
-  String? _error;
+  Object? _error;
   int _nextId = 3;
   String _query = '';
   final _searchController = TextEditingController();
@@ -88,7 +89,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       }
 
       setState(() {
-        _error = e.toString();
+        _error = e;
       });
     } finally {
       if (mounted && requestId == _refreshRequestId) {
@@ -612,7 +613,11 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       return const StateView.loading();
     }
     if (_error != null) {
-      return StateView.error(message: _error, onAction: fetchLogs);
+      final error = _error;
+      if (error is ApiException) {
+        return LoadError(error, onRetry: fetchLogs);
+      }
+      return StateView.error(message: error.toString(), onAction: fetchLogs);
     }
     final t = Theme.of(context).textTheme;
     final c = AppColors.of(context);
