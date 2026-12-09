@@ -140,11 +140,23 @@ class AdminModerationActivity {
 
 class AdminDashboardApi {
   static Future<AdminDashboardSummary> load() async {
-    final response = await ApiService.instance.request(
-      'GET',
-      'admin/summary',
-    ) as Map<String, dynamic>;
-    return AdminDashboardSummary.fromJson(response);
+    final response = await ApiService.instance.request('GET', 'admin/summary');
+    if (response is! Map<String, dynamic>) {
+      throw const ApiException(
+        'Format ringkasan admin dari server tidak sesuai.',
+      );
+    }
+    try {
+      return AdminDashboardSummary.fromJson(response);
+    } on FormatException catch (_) {
+      throw const ApiException(
+        'Format ringkasan admin dari server tidak sesuai.',
+      );
+    } on TypeError catch (_) {
+      throw const ApiException(
+        'Format ringkasan admin dari server tidak sesuai.',
+      );
+    }
   }
 }
 

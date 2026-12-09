@@ -26,6 +26,7 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage>
   ApiException? _error;
   bool _loading = true;
   Timer? _timer;
+  int _requestGeneration = 0;
 
   @override
   void initState() {
@@ -48,6 +49,7 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage>
   }
 
   Future<void> _load() async {
+    final generation = ++_requestGeneration;
     final period = _period;
     setState(() {
       _loading = true;
@@ -55,14 +57,14 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage>
     });
     try {
       final value = await DashboardApi.load(period);
-      if (mounted && period == _period) {
+      if (mounted && generation == _requestGeneration && period == _period) {
         setState(() {
           _sales = value;
           _loading = false;
         });
       }
     } on ApiException catch (e) {
-      if (mounted && period == _period) {
+      if (mounted && generation == _requestGeneration && period == _period) {
         setState(() {
           _error = e;
           _loading = false;

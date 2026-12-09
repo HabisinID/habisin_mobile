@@ -35,7 +35,23 @@ class DashboardApi {
     final response = await ApiService.instance.request(
       'GET',
       'partner/dashboard?period=$period',
-    ) as Map<String, dynamic>;
-    return PartnerSales.fromJson(response['sales'] as Map<String, dynamic>);
+    );
+    if (response is! Map<String, dynamic> ||
+        response['sales'] is! Map<String, dynamic>) {
+      throw const ApiException(
+        'Format data dasbor mitra dari server tidak sesuai.',
+      );
+    }
+    try {
+      return PartnerSales.fromJson(response['sales'] as Map<String, dynamic>);
+    } on FormatException catch (_) {
+      throw const ApiException(
+        'Format data dasbor mitra dari server tidak sesuai.',
+      );
+    } on TypeError catch (_) {
+      throw const ApiException(
+        'Format data dasbor mitra dari server tidak sesuai.',
+      );
+    }
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -78,7 +79,7 @@ void main() {
     ApiService.instance.client = originalClient;
   });
 
-  void mockResponse(int status, Object body) {
+  void mockResponse(int status, Object? body) {
     ApiService.instance.client = MockClient(
       (_) async => http.Response(
         jsonEncode(body),
@@ -116,6 +117,29 @@ void main() {
       expect(sales.series, hasLength(3));
       expect(sales.series.last.portions, 4);
     });
+
+    test(
+      'rejects non-object and malformed partner responses as API errors',
+      () async {
+        for (final body in [
+          null,
+          <dynamic>[],
+          {
+            'sales': {
+              'picked_up_series': [
+                {'day': 'not-a-date', 'portions': 1},
+              ],
+            },
+          },
+        ]) {
+          mockResponse(200, body);
+          await expectLater(
+            DashboardApi.load('week'),
+            throwsA(isA<ApiException>()),
+          );
+        }
+      },
+    );
 
     testWidgets('renders summary metrics and chart from API', (tester) async {
       mockResponse(200, _partnerPayload);
@@ -167,6 +191,48 @@ void main() {
       expect(find.text('Porsi terjual'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
     });
+
+    testWidgets('older request cannot replace metrics after switching back', (
+      tester,
+    ) async {
+      final replies = <Completer<http.Response>>[];
+      ApiService.instance.client = MockClient((_) {
+        final reply = Completer<http.Response>();
+        replies.add(reply);
+        return reply.future;
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: PartnerDashboardPage()),
+        ),
+      );
+      await tester.pump();
+      expect(replies, hasLength(1));
+
+      await tester.tap(find.text('30 hari'));
+      await tester.pump();
+      await tester.tap(find.text('7 hari'));
+      await tester.pump();
+      expect(replies, hasLength(3));
+
+      final latestPayload = {
+        'sales': {
+          ...(_partnerPayload['sales'] as Map<String, dynamic>),
+          'sold_portions': 30,
+        },
+      };
+      replies[2].complete(http.Response(jsonEncode(latestPayload), 200));
+      await tester.pumpAndSettle();
+      expect(find.text('30'), findsOneWidget);
+
+      replies[1].complete(http.Response(jsonEncode(_partnerPayload), 200));
+      replies[0].complete(http.Response(jsonEncode(_partnerPayload), 200));
+      await tester.pumpAndSettle();
+      expect(find.text('30'), findsOneWidget);
+      expect(find.text('12'), findsNothing);
+    });
   });
 
   group('admin dashboard', () {
@@ -189,6 +255,12 @@ void main() {
       expect(summary.pendingApprovals, 3);
       expect(summary.approvalPreview.single.storeName, 'Roti Sari');
       expect(summary.recentActivity.single.targetName, 'Donat cokelat');
+    });
+
+    test('rejects non-object admin response as an API error', () async {
+      mockResponse(200, ['unexpected']);
+
+      await expectLater(AdminDashboardApi.load(), throwsA(isA<ApiException>()));
     });
 
     testWidgets('renders app metrics, complaint and approval previews', (
