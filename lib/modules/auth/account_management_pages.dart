@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../../core/services/api_service.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../../core/widgets/profile_photo_picker.dart';
 import 'auth_store.dart';
 import 'models/user.dart';
 
@@ -20,9 +23,12 @@ class EditProfilePage extends StatefulWidget {
 
 class _EditProfilePageState extends State<EditProfilePage> {
   final _formKey = GlobalKey<FormState>();
+  final _photoCtrl = ProfilePhotoPickerController();
   late final _nameCtrl = TextEditingController(text: widget.user.name);
   late final _emailCtrl = TextEditingController(text: widget.user.email);
 
+  Uint8List? _croppedPhotoBytes;
+  String? _photoFileName;
   bool _removePicture = false;
   bool _saving = false;
   String? _error;
@@ -38,6 +44,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    final cropOk = await _photoCtrl.applyPendingCropIfNeeded();
+    if (!mounted || !cropOk) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -47,10 +55,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
     try {
       await context.read<AuthStore>().updateProfile(
-            name: _nameCtrl.text,
-            email: _emailCtrl.text,
-            removePicture: _removePicture,
-          );
+        name: _nameCtrl.text,
+        email: _emailCtrl.text,
+        removePicture: _removePicture,
+        imageBytes: _croppedPhotoBytes,
+        imageFileName: _photoFileName,
+      );
       if (!mounted) return;
       showMessage(context, 'Profil berhasil disimpan.');
       Navigator.pop(context, true);
@@ -67,9 +77,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
-    final hasPhoto = widget.user.profilePicture != null && !_removePicture;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Edit Profil')),
@@ -85,46 +93,34 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_error != null) ErrorBand(_error!),
+                    ProfilePhotoPicker(
+                      initials: widget.user.initials,
+                      existingImageUrl: widget.user.profilePicture,
+                      enabled: !_saving,
+                      controller: _photoCtrl,
+                      onChanged: (bytes, fileName, removed) {
+                        setState(() {
+                          _croppedPhotoBytes = bytes;
+                          _photoFileName = fileName;
+                          _removePicture = removed;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: AppSpace.md),
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(AppSpace.lg),
-                        child: Row(
+                        padding: const EdgeInsets.all(AppSpace.md),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              radius: 28,
-                              backgroundColor: c.primaryTint,
-                              foregroundImage: hasPhoto ? NetworkImage(widget.user.profilePicture!) : null,
-                              onForegroundImageError: hasPhoto ? (_, _) {} : null,
-                              child: Text(
-                                widget.user.initials,
-                                style: t.titleMedium?.copyWith(color: c.primary),
-                              ),
+                            Text(
+                              '@${widget.user.username}',
+                              style: t.titleMedium,
                             ),
-                            const SizedBox(width: AppSpace.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('@${widget.user.username}', style: t.titleMedium),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Username dan peran (${widget.user.roleLabel}) tidak dapat diubah.',
-                                    style: t.bodySmall,
-                                  ),
-                                  if (widget.user.profilePicture != null) ...[
-                                    const SizedBox(height: AppSpace.xs),
-                                    TextButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => setState(() => _removePicture = !_removePicture),
-                                      child: Text(
-                                        _removePicture ? 'Batalkan hapus foto' : 'Hapus foto profil',
-                                        style: TextStyle(color: _removePicture ? c.primary : c.error),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Username dan peran (${widget.user.roleLabel}) tidak dapat diubah.',
+                              style: t.bodySmall,
                             ),
                           ],
                         ),
@@ -139,7 +135,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       maxLength: 150,
                       enabled: !_saving,
                       textInputAction: TextInputAction.next,
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Nama lengkap wajib diisi.' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Nama lengkap wajib diisi.'
+                          : null,
                     ),
                     const SizedBox(height: AppSpace.md),
                     AppInput(
@@ -153,7 +151,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       validator: (v) {
                         final val = (v ?? '').trim();
                         if (val.isEmpty) return 'Email wajib diisi.';
-                        if (!_emailPattern.hasMatch(val)) return 'Format email tidak valid.';
+                        if (!_emailPattern.hasMatch(val)) {
+                          return 'Format email tidak valid.';
+                        }
                         return null;
                       },
                     ),
@@ -217,10 +217,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
 
     try {
       await context.read<AuthStore>().changePassword(
-            oldPassword: _oldCtrl.text,
-            newPassword: _newCtrl.text,
-            newPasswordConfirm: _confirmCtrl.text,
-          );
+        oldPassword: _oldCtrl.text,
+        newPassword: _newCtrl.text,
+        newPasswordConfirm: _confirmCtrl.text,
+      );
       if (!mounted) return;
       showMessage(context, 'Password berhasil diubah.');
       Navigator.pop(context, true);
@@ -268,11 +268,19 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       enabled: !_saving,
                       textInputAction: TextInputAction.next,
                       suffix: IconButton(
-                        tooltip: _hideOld ? 'Tampilkan password' : 'Sembunyikan password',
-                        icon: Icon(_hideOld ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        tooltip: _hideOld
+                            ? 'Tampilkan password'
+                            : 'Sembunyikan password',
+                        icon: Icon(
+                          _hideOld
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                         onPressed: () => setState(() => _hideOld = !_hideOld),
                       ),
-                      validator: (v) => (v == null || v.isEmpty) ? 'Password lama wajib diisi.' : null,
+                      validator: (v) => (v == null || v.isEmpty)
+                          ? 'Password lama wajib diisi.'
+                          : null,
                     ),
                     const SizedBox(height: AppSpace.md),
                     AppInput(
@@ -285,14 +293,22 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       enabled: !_saving,
                       textInputAction: TextInputAction.next,
                       suffix: IconButton(
-                        tooltip: _hideNew ? 'Tampilkan password' : 'Sembunyikan password',
-                        icon: Icon(_hideNew ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        tooltip: _hideNew
+                            ? 'Tampilkan password'
+                            : 'Sembunyikan password',
+                        icon: Icon(
+                          _hideNew
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                         onPressed: () => setState(() => _hideNew = !_hideNew),
                       ),
                       validator: (v) {
                         final val = v ?? '';
                         if (val.isEmpty) return 'Password baru wajib diisi.';
-                        if (val.length < 8 || !_hasLetter.hasMatch(val) || !_hasDigit.hasMatch(val)) {
+                        if (val.length < 8 ||
+                            !_hasLetter.hasMatch(val) ||
+                            !_hasDigit.hasMatch(val)) {
                           return 'Minimal 8 karakter, campur huruf dan angka.';
                         }
                         return null;
@@ -309,13 +325,24 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       enabled: !_saving,
                       textInputAction: TextInputAction.done,
                       suffix: IconButton(
-                        tooltip: _hideConfirm ? 'Tampilkan password' : 'Sembunyikan password',
-                        icon: Icon(_hideConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                        onPressed: () => setState(() => _hideConfirm = !_hideConfirm),
+                        tooltip: _hideConfirm
+                            ? 'Tampilkan password'
+                            : 'Sembunyikan password',
+                        icon: Icon(
+                          _hideConfirm
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setState(() => _hideConfirm = !_hideConfirm),
                       ),
                       validator: (v) {
-                        if (v == null || v.isEmpty) return 'Konfirmasi password wajib diisi.';
-                        if (v != _newCtrl.text) return 'Ulangi password baru harus sama.';
+                        if (v == null || v.isEmpty) {
+                          return 'Konfirmasi password wajib diisi.';
+                        }
+                        if (v != _newCtrl.text) {
+                          return 'Ulangi password baru harus sama.';
+                        }
                         return null;
                       },
                     ),
@@ -366,7 +393,9 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
     if (!_confirmed) {
-      setState(() => _error = 'Centang persetujuan penghapusan akun terlebih dahulu.');
+      setState(
+        () => _error = 'Centang persetujuan penghapusan akun terlebih dahulu.',
+      );
       return;
     }
 
@@ -425,16 +454,27 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                       enabled: !_deleting,
                       textInputAction: TextInputAction.done,
                       suffix: IconButton(
-                        tooltip: _hidePassword ? 'Tampilkan password' : 'Sembunyikan password',
-                        icon: Icon(_hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                        tooltip: _hidePassword
+                            ? 'Tampilkan password'
+                            : 'Sembunyikan password',
+                        icon: Icon(
+                          _hidePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setState(() => _hidePassword = !_hidePassword),
                       ),
-                      validator: (v) => (v == null || v.isEmpty) ? 'Password wajib diisi.' : null,
+                      validator: (v) => (v == null || v.isEmpty)
+                          ? 'Password wajib diisi.'
+                          : null,
                     ),
                     const SizedBox(height: AppSpace.md),
                     CheckboxListTile(
                       value: _confirmed,
-                      onChanged: _deleting ? null : (v) => setState(() => _confirmed = v ?? false),
+                      onChanged: _deleting
+                          ? null
+                          : (v) => setState(() => _confirmed = v ?? false),
                       controlAffinity: ListTileControlAffinity.leading,
                       contentPadding: EdgeInsets.zero,
                       title: Text(

@@ -258,9 +258,9 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     });
   }
 
-  /// Deteksi URL media internal server hasil upload (`/media/listings/...`).
+  /// Deteksi URL media internal server hasil upload (`/media/...`).
   bool _isUploadedMediaUrl(String? url) =>
-      url != null && url.contains('/media/listings/');
+      url != null && url.contains('/media/');
 
   /// Ekstrak URL gambar langsung bila pengguna menempel tautan redirect Google Images (`/imgres`).
   String _normalizeImageUrl(String raw) {
@@ -719,10 +719,6 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     if (_useUpload) {
       if (uploadBytes != null) {
         payload['image_source'] = 'upload';
-        if (_isEditing) {
-          payload['image'] =
-              ''; // Ganti URL lama bila mitra mengunggah foto baru
-        }
       }
     } else {
       payload['image_source'] = 'url';
