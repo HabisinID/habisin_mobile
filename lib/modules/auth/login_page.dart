@@ -111,7 +111,8 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: AppSpace.lg),
               ],
-              if (role == Role.pembeli || role == Role.mitra) ...[
+              if ((role == Role.pembeli && user != null) ||
+                  role == Role.mitra) ...[
                 const SectionHeader('Layanan'),
                 const SizedBox(height: AppSpace.sm),
                 if (role == Role.pembeli)

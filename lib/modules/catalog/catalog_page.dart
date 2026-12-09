@@ -5,6 +5,7 @@ import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../order/order_summary_page.dart';
+import '../review/store_reviews_page.dart';
 import 'models/listing.dart';
 
 /// Halaman Katalog & Pencarian Makanan Surplus (Modul 5 - Pembeli).
@@ -246,6 +247,17 @@ class _CatalogPageState extends State<CatalogPage> {
                       ],
                     ),
                   ],
+                  if (listing.storeId > 0)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.star_outline),
+                        label: const Text('Lihat rating & ulasan toko'),
+                        onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+                          builder: (_) => StoreReviewsPage(storeId: listing.storeId, storeName: listing.store),
+                        )),
+                      ),
+                    ),
 
                   const Divider(height: AppSpace.xxl),
 

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/routes.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../verification/ticket_page.dart';
+import '../review/review_page.dart';
 import 'models/reservation.dart';
 import 'order_store.dart';
 import 'order_summary_page.dart';
@@ -370,7 +370,9 @@ class _HistoryCard extends StatelessWidget {
                   ),
                   if (o.status == OrderStatus.pickedUp)
                     TextButton.icon(
-                      onPressed: () => Navigator.pushNamed(context, AppRoutes.review),
+                      onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+                        builder: (_) => ReviewPage(reservationId: o.id),
+                      )),
                       icon: const Icon(Icons.star_outline, size: 18),
                       label: const Text('Ulas / Lapor'),
                     ),

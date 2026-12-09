@@ -3,13 +3,13 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/routes.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../order/models/reservation.dart';
 import '../order/order_store.dart';
 import '../order/order_ui.dart';
+import '../review/review_page.dart';
 
 /// Buka tiket setelah bayar; tombol kembali langsung ke beranda, bukan ke halaman bayar.
 void openTicket(BuildContext context, Reservation order) => Navigator.pushAndRemoveUntil(
@@ -207,11 +207,13 @@ class _TicketPageState extends State<TicketPage> with AutoRefresh {
         ),
       ),
       if (paid) ...[const Divider(height: AppSpace.xxl), _cancelSection(context, o, now)],
-      if (o.status == OrderStatus.pickedUp) ...[
+      if (paid || o.status == OrderStatus.pickedUp) ...[
         const Divider(height: AppSpace.xxl),
-        Text('Bagaimana makanannya?', style: t.titleLarge),
+        Text(o.status == OrderStatus.pickedUp ? 'Bagaimana makanannya?' : 'Ada masalah dengan pesanan? ', style: t.titleLarge),
         const SizedBox(height: AppSpace.sm),
-        AppButton('Tulis ulasan', expand: true, onPressed: () => Navigator.pushNamed(context, AppRoutes.review)),
+        AppButton('Ulas / laporkan masalah', expand: true, onPressed: () => Navigator.push<void>(
+          context, MaterialPageRoute(builder: (_) => ReviewPage(reservationId: o.id)),
+        )),
       ],
     ];
 
