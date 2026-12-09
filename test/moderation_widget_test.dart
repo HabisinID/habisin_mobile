@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/core/widgets/components.dart';
+import 'package:habisin_mobile/modules/moderation/moderation_config.dart';
 import 'package:habisin_mobile/modules/moderation/partner_approval_page.dart';
 import 'package:habisin_mobile/modules/moderation/admin_listings_page.dart';
 import 'package:habisin_mobile/modules/moderation/moderation_log_page.dart';
@@ -38,6 +39,8 @@ Finder insideCard(String name, Finder matching) {
   return find.descendant(of: cardOf(name), matching: matching);
 }
 
+// Run these fixture-based tests with:
+// flutter test test/moderation_widget_test.dart --dart-define=MODERATION_USE_DUMMY=true
 void main() {
   // ==========================================
   // PENDAFTARAN MITRA
@@ -85,7 +88,7 @@ void main() {
       expect(find.text('Budi Santoso'), findsOneWidget);
       expect(find.text('Andi Pratama ditolak'), findsOneWidget);
     });
-  });
+  }, skip: !ModerationConfig.useDummy);
 
   // ==========================================
   // MODERASI LISTING
@@ -166,7 +169,7 @@ void main() {
         findsOneWidget,
       );
     });
-  });
+  }, skip: !ModerationConfig.useDummy);
 
   // ==========================================
   // MODERATION LOG
@@ -263,5 +266,5 @@ void main() {
       expect(find.text('Roti Cokelat'), findsOneWidget);
       expect(find.text('Catatan dihapus'), findsOneWidget);
     });
-  });
+  }, skip: !ModerationConfig.useDummy);
 }

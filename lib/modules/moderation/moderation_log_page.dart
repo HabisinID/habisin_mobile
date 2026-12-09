@@ -113,13 +113,16 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     }
   }
 
-  Future<void> showLogForm({int? index}) async {
+  Future<void> showLogForm({Map<String, dynamic>? log}) async {
     if (_isSubmitting) {
       return;
     }
     final formKey = GlobalKey<FormState>();
 
-    final existingLog = index == null ? null : logs[index];
+    final existingLog = log == null ? null : Map<String, dynamic>.of(log);
+    final int? selectedId = existingLog == null
+        ? null
+        : existingLog['id'] as int;
 
     String actionType = existingLog?['action_type'] ?? 'APPROVE_PARTNER';
 
@@ -147,12 +150,14 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  index == null ? 'Tambah catatan' : 'Sunting catatan',
+                  selectedId == null ? 'Tambah catatan' : 'Sunting catatan',
                   style: t.headlineSmall,
                 ),
                 const SizedBox(height: AppSpace.sm),
                 Text(
-                  index == null ? 'Catat keputusan moderasi di luar aplikasi.' : 'Perubahan catatan tidak mengubah status mitra atau listing.',
+                  selectedId == null
+                      ? 'Catat keputusan moderasi di luar aplikasi.'
+                      : 'Perubahan catatan tidak mengubah status mitra atau listing.',
                   style: t.bodyMedium,
                 ),
                 const SizedBox(height: AppSpace.xl),
@@ -253,9 +258,21 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       return;
     }
 
+    if (_isLoading) {
+      showMessage(context, 'Data sedang dimuat ulang. Silakan coba lagi.');
+      return;
+    }
+    final currentIndex = selectedId == null
+        ? -1
+        : logs.indexWhere((item) => item['id'] == selectedId);
+    if (selectedId != null && currentIndex == -1) {
+      showMessage(context, 'Catatan tidak lagi tersedia.');
+      return;
+    }
+
     if (_useDummy) {
       setState(() {
-        if (index == null) {
+        if (selectedId == null) {
           logs.insert(0, {
             'id': _nextId++,
             'admin_username': 'admin',
@@ -263,12 +280,12 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
             ...result,
           });
         } else {
-          logs[index].addAll(result);
+          logs[currentIndex].addAll(result);
         }
       });
       showMessage(
         context,
-        index == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
+        selectedId == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
       );
       return;
     }
@@ -278,12 +295,10 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     });
 
     try {
-      if (index == null) {
+      if (selectedId == null) {
         await _api.createLog(result);
       } else {
-        final int id = logs[index]['id'];
-
-        await _api.updateLog(id, result);
+        await _api.updateLog(selectedId, result);
       }
 
       if (!mounted) {
@@ -292,7 +307,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
 
       showMessage(
         context,
-        index == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
+        selectedId == null ? 'Catatan ditambahkan' : 'Catatan diperbarui',
       );
       await fetchLogs();
     } catch (e) {
@@ -310,10 +325,12 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     }
   }
 
-  Future<void> deleteLog(int index) async {
+  Future<void> deleteLog(Map<String, dynamic> log) async {
     if (_isSubmitting) {
       return;
     }
+    final selectedLog = Map<String, dynamic>.of(log);
+    final int selectedId = selectedLog['id'] as int;
     String confirmation = '';
     final result = await showDialog<bool>(
       context: context,
@@ -326,7 +343,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Catatan untuk ${logs[index]['target_name']} akan dihapus. Status mitra atau listing tidak berubah. Tindakan ini tidak dapat dibatalkan.',
+                  'Catatan untuk ${selectedLog['target_name']} akan dihapus. Status mitra atau listing tidak berubah. Tindakan ini tidak dapat dibatalkan.',
                 ),
                 const SizedBox(height: AppSpace.lg),
                 AppInput(
@@ -358,9 +375,19 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
       return;
     }
 
+    if (_isLoading) {
+      showMessage(context, 'Data sedang dimuat ulang. Silakan coba lagi.');
+      return;
+    }
+    final currentIndex = logs.indexWhere((item) => item['id'] == selectedId);
+    if (currentIndex == -1) {
+      showMessage(context, 'Catatan tidak lagi tersedia.');
+      return;
+    }
+
     if (_useDummy) {
       setState(() {
-        logs.removeAt(index);
+        logs.removeAt(currentIndex);
       });
       showMessage(context, 'Catatan dihapus');
       return;
@@ -371,9 +398,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     });
 
     try {
-      final int id = logs[index]['id'];
-
-      await _api.deleteLog(id);
+      await _api.deleteLog(selectedId);
 
       if (!mounted) {
         return;
@@ -564,14 +589,12 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
                 Expanded(child: Text(admin, style: t.bodySmall)),
                 IconButton(
                   tooltip: 'Sunting catatan',
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => showLogForm(index: index),
+                  onPressed: _isSubmitting ? null : () => showLogForm(log: log),
                   icon: Icon(Icons.edit_outlined, color: c.primary),
                 ),
                 IconButton(
                   tooltip: 'Hapus catatan',
-                  onPressed: _isSubmitting ? null : () => deleteLog(index),
+                  onPressed: _isSubmitting ? null : () => deleteLog(log),
                   icon: Icon(Icons.delete_outline, color: c.error),
                 ),
               ],
