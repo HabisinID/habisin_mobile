@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../../core/services/api_service.dart';
 import '../../core/session.dart';
@@ -134,6 +135,8 @@ class AuthStore extends LoadNotifier<User?> {
     required String name,
     required String email,
     bool removePicture = false,
+    Uint8List? imageBytes,
+    String? imageFileName,
   }) async {
     _ensureAccountMutationAllowed();
     final generation = _accountGeneration;
@@ -141,6 +144,8 @@ class AuthStore extends LoadNotifier<User?> {
       name: name,
       email: email,
       removePicture: removePicture,
+      imageBytes: imageBytes,
+      imageFileName: imageFileName,
     );
     if (generation != _accountGeneration) return updated;
     invalidate();

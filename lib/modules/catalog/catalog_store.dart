@@ -88,7 +88,10 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
 
   /// True jika pengguna sedang mengaktifkan minimal satu filter di luar bawaan.
   bool get hasActiveFilters =>
-      selectedCategory != 'Semua' || maxPrice < maxPriceLimit || freeOnly || sortBy != 'nearest';
+      selectedCategory != 'Semua' ||
+      maxPrice < maxPriceLimit ||
+      freeOnly ||
+      (sortBy != 'nearest' && sortBy != 'default');
 
   /// Jumlah filter aktif untuk badge di tombol Filter.
   int get activeFilterCount {
@@ -96,13 +99,16 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
     if (selectedCategory != 'Semua') count++;
     if (maxPrice < maxPriceLimit) count++;
     if (freeOnly) count++;
-    if (sortBy != 'nearest') count++;
+    if (sortBy != 'nearest' && sortBy != 'default') count++;
     return count;
   }
 
   /// Ambil daftar listing aktif dari backend DRF (`GET /api/listings`).
   @override
   Future<List<Listing>> fetch() => ApiService.instance.fetchListings();
+
+  /// Cari listing terbaru berdasarkan ID dari cache store (dipakai ListingDetailPage setelah pemesanan).
+  Listing? byId(int id) => data?.where((item) => item.id == id).firstOrNull;
 
   /// Minta izin dan baca koordinat GPS; jika ditolak/gagal, tetap memakai Beji, Depok.
   Future<bool> detectUserLocation() async {
@@ -288,13 +294,16 @@ class CatalogStore extends LoadNotifier<List<Listing>> {
         result.sort((a, b) => a.price.compareTo(b.price));
       case 'discount_desc':
         result.sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
-      default:
-        // Default: urutkan berdasarkan jarak terdekat dari lokasi acuan
+      case 'nearest':
+        // Urutkan berdasarkan jarak terdekat dari lokasi acuan
         result.sort((a, b) {
           final da = distanceMeters(a.latitude, a.longitude);
           final db = distanceMeters(b.latitude, b.longitude);
           return da.compareTo(db);
         });
+      default:
+        // Urutan bawaan ('default'): pertahankan urutan asli dari server
+        break;
     }
     return result;
   }

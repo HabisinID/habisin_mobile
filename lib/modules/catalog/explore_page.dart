@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,8 @@ import '../../core/widgets/components.dart';
 import '../map/map_page.dart';
 import 'catalog_page.dart';
 import 'catalog_store.dart';
+import 'listing_detail_page.dart';
+import 'models/listing.dart';
 
 /// Tab Jelajahi (Modul 4 & 5, design.pen A81HUB 1a–1c):
 /// Satu Top overlay (baris cari 48px + toggle Peta/Daftar + chip filter 36px) berbagi state via CatalogStore.
@@ -37,8 +40,9 @@ class _ExplorePageState extends State<ExplorePage> {
     super.initState();
     final store = context.read<CatalogStore>();
     _searchController.text = store.query;
-    if (store.data == null && !store.loading) {
-      store.load(); // Muat listing sekali agar dipakai bersama Peta & Daftar
+    // Selalu segarkan daftar publik saat tab Jelajahi dibuka (mis. setelah logout/login/posting mitra)
+    if (!store.loading) {
+      store.load();
     }
   }
 
@@ -47,6 +51,14 @@ class _ExplorePageState extends State<ExplorePage> {
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Buka halaman Detail Produk (2a–2f) dari Peta maupun Daftar.
+  void _openListingDetail(Listing item) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => ListingDetailPage(listing: item)),
+    );
   }
 
   /// Batalkan timer debounce yang tertunda, bersihkan kolom cari, dan reset query di store.
@@ -92,7 +104,9 @@ class _ExplorePageState extends State<ExplorePage> {
           return Container(
             decoration: BoxDecoration(
               color: c.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
               boxShadow: AppShadow.e2,
             ),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -158,14 +172,24 @@ class _ExplorePageState extends State<ExplorePage> {
                       min: 0,
                       max: CatalogStore.maxPriceLimit.toDouble(),
                       divisions: 12, // Kelipatan Rp5.000
-                      onChanged: (val) => setSheetState(() => tempMaxPrice = val.round()),
+                      onChanged: (val) =>
+                          setSheetState(() => tempMaxPrice = val.round()),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Rp0', style: t.bodySmall?.copyWith(color: c.textMuted)),
-                        Text('kelipatan Rp5.000', style: t.bodySmall?.copyWith(color: c.textMuted)),
-                        Text('Rp60.000', style: t.bodySmall?.copyWith(color: c.textMuted)),
+                        Text(
+                          'Rp0',
+                          style: t.bodySmall?.copyWith(color: c.textMuted),
+                        ),
+                        Text(
+                          'kelipatan Rp5.000',
+                          style: t.bodySmall?.copyWith(color: c.textMuted),
+                        ),
+                        Text(
+                          'Rp60.000',
+                          style: t.bodySmall?.copyWith(color: c.textMuted),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -181,7 +205,8 @@ class _ExplorePageState extends State<ExplorePage> {
                           AppChip(
                             cat,
                             selected: tempCategory == cat,
-                            onSelected: (_) => setSheetState(() => tempCategory = cat),
+                            onSelected: (_) =>
+                                setSheetState(() => tempCategory = cat),
                           ),
                       ],
                     ),
@@ -197,32 +222,55 @@ class _ExplorePageState extends State<ExplorePage> {
                               Text('Donasi gratis saja', style: t.titleSmall),
                               Text(
                                 'Tampilkan hanya makanan yang dibagikan gratis',
-                                style: t.bodySmall?.copyWith(color: c.textMuted),
+                                style: t.bodySmall?.copyWith(
+                                  color: c.textMuted,
+                                ),
                               ),
                             ],
                           ),
                         ),
                         Switch(
                           value: tempFreeOnly,
-                          onChanged: (val) => setSheetState(() => tempFreeOnly = val),
+                          onChanged: (val) =>
+                              setSheetState(() => tempFreeOnly = val),
                         ),
                       ],
                     ),
                     const SizedBox(height: 18),
 
-                    // 4. Urutkan
+                    // 4. Urutkan (maksimal 1 dari 3, bisa di-unselect untuk kembali ke urutan bawaan)
                     Text('Urutkan', style: t.titleSmall),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<String>(
+                        emptySelectionAllowed: true,
+                        multiSelectionEnabled: false,
                         segments: const [
-                          ButtonSegment(value: 'nearest', label: Text('Terdekat')),
-                          ButtonSegment(value: 'urgent', label: Text('Batas ambil')),
-                          ButtonSegment(value: 'price_asc', label: Text('Termurah')),
+                          ButtonSegment(
+                            value: 'nearest',
+                            label: Text('Terdekat'),
+                          ),
+                          ButtonSegment(
+                            value: 'urgent',
+                            label: Text('Batas ambil'),
+                          ),
+                          ButtonSegment(
+                            value: 'price_asc',
+                            label: Text('Termurah'),
+                          ),
                         ],
-                        selected: {tempSort},
-                        onSelectionChanged: (s) => setSheetState(() => tempSort = s.first),
+                        selected:
+                            {
+                              'nearest',
+                              'urgent',
+                              'price_asc',
+                            }.contains(tempSort)
+                            ? {tempSort}
+                            : const <String>{},
+                        onSelectionChanged: (s) => setSheetState(
+                          () => tempSort = s.isEmpty ? 'default' : s.first,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -251,7 +299,11 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   /// Top overlay sesuai design.pen A81HUB (1a/1b) untuk HP & docked header (XjvjM) untuk layar lebar.
-  Widget _buildTopOverlay(BuildContext context, CatalogStore store, {required bool docked}) {
+  Widget _buildTopOverlay(
+    BuildContext context,
+    CatalogStore store, {
+    required bool docked,
+  }) {
     final c = AppColors.of(context);
     final filterCount = store.activeFilterCount;
 
@@ -288,7 +340,11 @@ class _ExplorePageState extends State<ExplorePage> {
                               style: Theme.of(context).textTheme.bodyMedium,
                               decoration: InputDecoration(
                                 hintText: 'Cari makanan',
-                                hintStyle: TextStyle(color: c.textMuted, fontSize: 14),
+                                hintStyle: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 14,
+                                ),
+                                filled: false, // Hindari kotak fillColor bawaan AppTheme di dalam kapsul cari
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
@@ -300,7 +356,11 @@ class _ExplorePageState extends State<ExplorePage> {
                           if (_searchController.text.isNotEmpty)
                             GestureDetector(
                               onTap: _clearSearch,
-                              child: Icon(Icons.close, size: 18, color: c.textMuted),
+                              child: Icon(
+                                Icons.close,
+                                size: 18,
+                                color: c.textMuted,
+                              ),
                             ),
                         ],
                       ),
@@ -403,6 +463,7 @@ class _ExplorePageState extends State<ExplorePage> {
           return Stack(
             children: [
               MapPage(
+                onOpenListing: _openListingDetail,
                 onOpenFilter: () => _showFilterSheet(context),
                 onResetSearch: _clearSearch,
               ),
@@ -423,10 +484,11 @@ class _ExplorePageState extends State<ExplorePage> {
             Expanded(
               child: _showMap
                   ? MapPage(
+                      onOpenListing: _openListingDetail,
                       onOpenFilter: () => _showFilterSheet(context),
                       onResetSearch: _clearSearch,
                     )
-                  : const CatalogPage(),
+                  : CatalogPage(onResetSearch: _clearSearch),
             ),
           ],
         );
@@ -506,13 +568,13 @@ class _FloatingChip extends StatelessWidget {
     final bg = selected
         ? c.primary
         : highlighted
-            ? c.primaryTint
-            : c.surface;
+        ? c.primaryTint
+        : c.surface;
     final fg = selected
         ? c.onPrimary
         : highlighted
-            ? c.primary
-            : c.text;
+        ? c.primary
+        : c.text;
 
     return Material(
       color: bg,
@@ -538,7 +600,11 @@ class _FloatingChip extends StatelessWidget {
               ],
               Text(
                 label,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
               ),
             ],
           ),

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/services/api_service.dart';
 import 'models/user.dart';
 
@@ -7,7 +9,9 @@ class AuthApi {
 
   static User _parseUser(dynamic json) {
     if (json is! Map<String, dynamic>) {
-      throw const ApiException('Format data pengguna dari server tidak sesuai.');
+      throw const ApiException(
+        'Format data pengguna dari server tidak sesuai.',
+      );
     }
     return User.fromJson(json);
   }
@@ -23,7 +27,10 @@ class AuthApi {
   }
 
   /// Masuk ke akun HABISIN (`POST /api/auth/login`).
-  static Future<User> login({required String username, required String password}) async {
+  static Future<User> login({
+    required String username,
+    required String password,
+  }) async {
     final body = await _api.request('POST', 'auth/login', {
       'username': username.trim(),
       'password': password,
@@ -55,18 +62,29 @@ class AuthApi {
     return _parseUser(body);
   }
 
-  /// Memperbarui nama, email, atau menghapus foto profil (`PATCH /api/auth/me`).
+  /// Memperbarui nama, email, atau foto profil (`PATCH /api/auth/me`, JSON atau multipart).
   static Future<User> updateProfile({
     required String name,
     required String email,
     bool removePicture = false,
+    Uint8List? imageBytes,
+    String? imageFileName,
   }) async {
     final payload = <String, dynamic>{
       'name': name.trim(),
       'email': email.trim(),
-      if (removePicture) 'profile_picture': '',
+      if (removePicture && imageBytes == null) 'profile_picture': '',
     };
-    final body = await _api.request('PATCH', 'auth/me', payload);
+    final body = imageBytes != null
+        ? await _api.requestMultipart(
+            'PATCH',
+            'auth/me',
+            payload,
+            fileBytes: imageBytes,
+            fileName: imageFileName ?? 'profile.png',
+            fileField: 'profile_picture',
+          )
+        : await _api.request('PATCH', 'auth/me', payload);
     return _parseUser(body);
   }
 
