@@ -10,9 +10,21 @@ import 'package:habisin_mobile/core/theme.dart';
 import 'package:habisin_mobile/core/widgets/components.dart';
 import 'package:habisin_mobile/main.dart';
 
-Finder _tab(String label) => find.descendant(of: find.byKey(const Key('bottom-nav')), matching: find.text(label));
+import 'package:habisin_mobile/modules/moderation/admin_summary_page.dart';
+import 'package:habisin_mobile/modules/moderation/partner_approval_page.dart';
+import 'package:habisin_mobile/modules/moderation/admin_listings_page.dart';
+import 'package:habisin_mobile/modules/moderation/moderation_log_page.dart';
+import 'package:habisin_mobile/modules/review/admin_complaints_page.dart';
 
-Future<void> _visitTabs(WidgetTester tester, Map<String, String> tabToTitle) async {
+Finder _tab(String label) => find.descendant(
+  of: find.byKey(const Key('bottom-nav')),
+  matching: find.text(label),
+);
+
+Future<void> _visitTabs(
+  WidgetTester tester,
+  Map<String, String> tabToTitle,
+) async {
   for (final MapEntry(key: tab, value: title) in tabToTitle.entries) {
     await tester.tap(_tab(tab));
     await tester.pumpAndSettle();
@@ -20,7 +32,11 @@ Future<void> _visitTabs(WidgetTester tester, Map<String, String> tabToTitle) asy
   }
 }
 
-Future<void> _openAndBack(WidgetTester tester, Finder opener, String title) async {
+Future<void> _openAndBack(
+  WidgetTester tester,
+  Finder opener,
+  String title,
+) async {
   await tester.tap(opener);
   await tester.pumpAndSettle();
   expect(find.text(title), findsWidgets, reason: title);
@@ -78,13 +94,26 @@ void main() {
   testWidgets('admin: kelima tab dan akun dari avatar', (tester) async {
     currentRole.value = Role.admin;
     await tester.pumpWidget(const HabisinApp());
-    await _visitTabs(tester, {
-      'Pendaftaran': 'Pendaftaran Mitra',
-      'Listing': 'Listing Publik',
-      'Laporan': 'Laporan komplain',
-      'Log': 'Log Moderasi',
-      'Ringkasan': 'Akses ditolak',
-    });
+
+    final pages = <String, Type>{
+      'Pendaftaran': PartnerApprovalPage,
+      'Listing': AdminListingsPage,
+      'Laporan': AdminComplaintsPage,
+      'Log': ModerationLogPage,
+      'Ringkasan': AdminSummaryPage,
+    };
+
+    for (final entry in pages.entries) {
+      await tester.tap(_tab(entry.key));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byType(entry.value),
+        findsOneWidget,
+        reason: entry.key,
+      );
+    }
+
     await _openAndBack(tester, find.byTooltip('Akun'), 'Akun');
   });
 
@@ -96,14 +125,20 @@ void main() {
 
   testWidgets('pilihan tema di Akun mengganti palet aplikasi', (tester) async {
     await tester.pumpWidget(const HabisinApp());
-    Color bg() => tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor ??
-        Theme.of(tester.element(find.byType(Scaffold).first)).scaffoldBackgroundColor;
+    Color bg() =>
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor ??
+        Theme.of(tester.element(find.byType(Scaffold).first))
+            .scaffoldBackgroundColor;
     expect(bg(), AppColors.light.bg);
 
     await tester.tap(_tab('Akun'));
     await tester.pumpAndSettle();
     final gelap = find.text('Gelap');
-    await tester.scrollUntilVisible(gelap, 100, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(
+      gelap,
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.ensureVisible(gelap);
     await tester.pumpAndSettle();
     await tester.tap(gelap);
