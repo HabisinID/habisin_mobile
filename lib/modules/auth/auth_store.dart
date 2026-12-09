@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/services/api_service.dart';
 import '../../core/session.dart';
 import '../../core/state.dart';
@@ -11,6 +13,7 @@ class AuthStore extends LoadNotifier<User?> {
   bool _restored = false;
   int _accountGeneration = 0;
   bool _logoutPending = false;
+  Future<void> _authTransition = Future<void>.value();
 
   User? get user => data;
   bool get isAuthenticated => data != null;
@@ -60,7 +63,12 @@ class AuthStore extends LoadNotifier<User?> {
     }
   }
 
-  Future<User> login({
+  Future<User> login({required String username, required String password}) =>
+      _serializeAuthTransition(
+        () => _login(username: username, password: password),
+      );
+
+  Future<User> _login({
     required String username,
     required String password,
   }) async {
@@ -81,6 +89,22 @@ class AuthStore extends LoadNotifier<User?> {
   }
 
   Future<User> register({
+    required String name,
+    required String username,
+    required String email,
+    required String password,
+    required String role,
+  }) => _serializeAuthTransition(
+    () => _register(
+      name: name,
+      username: username,
+      email: email,
+      password: password,
+      role: role,
+    ),
+  );
+
+  Future<User> _register({
     required String name,
     required String username,
     required String email,
@@ -139,7 +163,9 @@ class AuthStore extends LoadNotifier<User?> {
     );
   }
 
-  Future<void> logout() async {
+  Future<void> logout() => _serializeAuthTransition(_logout);
+
+  Future<void> _logout() async {
     _logoutPending = true;
     _accountGeneration++;
     try {
@@ -163,12 +189,27 @@ class AuthStore extends LoadNotifier<User?> {
     _ensureAccountMutationAllowed();
     await AuthApi.deleteAccount(password);
     _accountGeneration++;
-    await TicketCache.clear();
-    invalidate();
-    data = null;
-    error = null;
-    currentRole.value = Role.pembeli;
-    notifyListeners();
+    try {
+      await TicketCache.clear();
+    } finally {
+      invalidate();
+      data = null;
+      error = null;
+      currentRole.value = Role.pembeli;
+      notifyListeners();
+    }
+  }
+
+  Future<T> _serializeAuthTransition<T>(Future<T> Function() action) async {
+    final previous = _authTransition;
+    final next = Completer<void>();
+    _authTransition = next.future;
+    await previous;
+    try {
+      return await action();
+    } finally {
+      next.complete();
+    }
   }
 
   void _ensureAccountMutationAllowed() {
