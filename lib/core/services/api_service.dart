@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api_http_client_stub.dart'
+    if (dart.library.js_interop) 'api_http_client_web.dart' as api_http;
+
 import '../../modules/catalog/models/listing.dart';
 import '../../modules/catalog/models/store_detail.dart';
 
@@ -177,7 +180,7 @@ class ApiService {
   }
 
   /// Client untuk [request]; diganti MockClient saat tes.
-  http.Client client = http.Client();
+  http.Client client = api_http.createApiHttpClient();
 
   /// Request JSON umum yang memakai cookie sesi & CSRF yang sama. Dipakai Modul 7 & 8.
   /// Mengembalikan body JSON (null untuk 204) atau melempar [ApiException].
