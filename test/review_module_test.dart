@@ -13,9 +13,11 @@ import 'package:habisin_mobile/modules/review/review_page.dart';
 void main() {
   final api = ApiService.instance;
   final requests = <http.Request>[];
+  Map<String, dynamic>? feedbackComplaint;
 
   setUp(() {
     requests.clear();
+    feedbackComplaint = null;
     api.client = MockClient((request) async {
       requests.add(request);
       final path = request.url.path.split('/api/').last;
@@ -25,6 +27,17 @@ void main() {
           200,
           headers: {'set-cookie': 'csrftoken=test-csrf; Path=/'},
         );
+      }
+      if (request.method == 'POST' && path == 'complaints') {
+        feedbackComplaint = {
+          'id': 8,
+          'reservation_id': 34,
+          'store_name': 'Toko Roti',
+          'reason': 'hygiene',
+          'description': 'Kemasan terlihat kurang bersih.',
+          'status': 'open',
+          'created_at': '2026-12-06T10:00:00Z',
+        };
       }
       return switch ('${request.method} $path') {
         'GET reservations/34' => http.Response(
@@ -36,6 +49,7 @@ void main() {
               'store': 'Toko Roti',
               'category': 'Roti',
               'description': '',
+              'pickup_end': '2026-12-06T12:00:00Z',
               'address': '',
               'price': 8000,
               'original_price': 20000,
@@ -63,7 +77,7 @@ void main() {
             'can_review': true,
             'review': null,
             'can_complain': true,
-            'complaint': null,
+            'complaint': feedbackComplaint,
           }),
           200,
         ),
@@ -137,7 +151,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Rating keseluruhan *'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, 'Enak sekali');
+    await tester.enterText(find.byType(TextFormField).first, 'Enak sekali');
     await tester.tap(find.byTooltip('Beri 5 bintang'));
     await tester.pumpAndSettle();
     expect(find.textContaining('5 · Sangat bagus'), findsOneWidget);
@@ -163,12 +177,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Kategori laporan'), findsOneWidget);
+    expect(find.text('Batas pengambilan: 6 Des 19.00 WIB'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Detail masalah'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    final fields = find.byType(TextField);
+    final fields = find.byType(TextFormField);
     await tester.enterText(fields.last, 'Kurang');
     final submit = find.text('Kirim laporan');
     await tester.tap(submit);
@@ -181,4 +196,76 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets('existing resolved complaint shows its current status', (
+    tester,
+  ) async {
+    feedbackComplaint = {
+      'id': 8,
+      'reservation_id': 34,
+      'store_name': 'Toko Roti',
+      'reason': 'hygiene',
+      'description': 'Kemasan sudah diperiksa oleh tim.',
+      'status': 'resolved',
+      'created_at': '2026-12-06T10:00:00Z',
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const ComplaintPage(reservationId: 34),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Laporan selesai ditangani'), findsOneWidget);
+    expect(find.text('Status: Selesai ditangani'), findsOneWidget);
+    expect(find.textContaining('Terima kasih sudah membantu'), findsNothing);
+  });
+
+  testWidgets(
+    'returning from complaint refreshes status without losing review draft',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const ReviewPage(reservationId: 34),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Draft ulasan saya',
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(OutlinedButton, 'Laporkan masalah'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.drag(find.byType(ListView).last, const Offset(0, -220));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Laporkan masalah'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Detail masalah'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Kemasan terlihat kurang bersih.',
+      );
+      await tester.tap(find.text('Kirim laporan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Laporanmu sudah diterima'), findsOneWidget);
+
+      await tester.tap(find.text('Kembali ke pesanan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Laporanmu menunggu ditinjau.'), findsOneWidget);
+      expect(find.text('Lihat laporan'), findsOneWidget);
+      expect(find.text('Draft ulasan saya'), findsOneWidget);
+    },
+  );
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
@@ -151,6 +152,7 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   void _beginEdit(ReviewRecord review) {
+    if (_busy) return;
     setState(() {
       _editingReviewId = review.id;
       _confirmDeleteReviewId = null;
@@ -161,6 +163,7 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   Future<void> _saveAccountReview(ReviewRecord review) async {
+    final savingReviewId = review.id;
     setState(() => _busy = true);
     try {
       final updated = await ReviewApi.updateReview(
@@ -173,7 +176,7 @@ class _ReviewPageState extends State<ReviewPage> {
         _reviews = [
           for (final item in _reviews) item.id == updated.id ? updated : item,
         ];
-        _editingReviewId = null;
+        if (_editingReviewId == savingReviewId) _editingReviewId = null;
       });
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message);
@@ -304,10 +307,10 @@ class _ReviewPageState extends State<ReviewPage> {
           style: TextStyle(color: c.textMuted),
         ),
         const SizedBox(height: AppSpace.lg),
-        OutlinedButton.icon(
+        AppButton.secondary(
+          'Kembali',
+          icon: Icons.receipt_long_outlined,
           onPressed: () => Navigator.maybePop(context),
-          icon: const Icon(Icons.receipt_long_outlined),
-          label: const Text('Buka Pesanan saya'),
         ),
       ],
     ),
@@ -356,8 +359,8 @@ class _ReviewPageState extends State<ReviewPage> {
                 if (editing)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: AppSpace.md,
+                      vertical: AppSpace.xs,
                     ),
                     decoration: BoxDecoration(
                       color: c.primaryTint,
@@ -394,12 +397,14 @@ class _ReviewPageState extends State<ReviewPage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: AppSpace.sm),
-              TextField(
+              AppInput(
+                label: 'Komentar ulasan',
                 controller: _editComment,
-                maxLength: 1000,
+                enabled: !_busy,
                 minLines: 3,
                 maxLines: 5,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
+                maxLength: 1000,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
               ),
               Text(
                 'Tersimpan setelah kamu ketuk Simpan.',
@@ -419,11 +424,11 @@ class _ReviewPageState extends State<ReviewPage> {
                     ),
                   ),
                   const SizedBox(width: AppSpace.sm),
-                  OutlinedButton(
+                  AppButton.secondary(
+                    'Batal',
                     onPressed: _busy
                         ? null
                         : () => setState(() => _editingReviewId = null),
-                    child: const Text('Batal'),
                   ),
                 ],
               ),
@@ -484,13 +489,13 @@ class _ReviewPageState extends State<ReviewPage> {
                             ),
                           ),
                           const SizedBox(width: AppSpace.sm),
-                          OutlinedButton(
+                          AppButton.secondary(
+                            'Batal',
                             onPressed: _busy
                                 ? null
                                 : () => setState(
                                     () => _confirmDeleteReviewId = null,
                                   ),
-                            child: const Text('Batal'),
                           ),
                         ],
                       ),
@@ -508,13 +513,16 @@ class _ReviewPageState extends State<ReviewPage> {
                       ),
                     ),
                     TextButton.icon(
-                      onPressed: () => _beginEdit(review),
+                      onPressed: _busy ? null : () => _beginEdit(review),
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Ubah'),
                     ),
                     TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _confirmDeleteReviewId = review.id),
+                      onPressed: _busy
+                          ? null
+                          : () => setState(
+                              () => _confirmDeleteReviewId = review.id,
+                            ),
                       icon: Icon(Icons.delete_outline, color: c.error),
                       label: Text('Hapus', style: TextStyle(color: c.error)),
                     ),
@@ -593,8 +601,8 @@ class _ReviewPageState extends State<ReviewPage> {
                 const SizedBox(width: AppSpace.sm),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    horizontal: AppSpace.md,
+                    vertical: AppSpace.xs,
                   ),
                   decoration: BoxDecoration(
                     color: statusBackground,
@@ -652,8 +660,8 @@ class _ReviewPageState extends State<ReviewPage> {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                  horizontal: AppSpace.md,
+                  vertical: AppSpace.xs,
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.of(context).primaryTint,
@@ -818,9 +826,9 @@ class _ReviewPageState extends State<ReviewPage> {
                     const SizedBox(height: AppSpace.sm),
                     Row(
                       children: [
-                        OutlinedButton(
+                        AppButton.secondary(
+                          'Batal',
                           onPressed: () => Navigator.maybePop(context),
-                          child: const Text('Batal'),
                         ),
                         const SizedBox(width: AppSpace.sm),
                         Expanded(
@@ -919,21 +927,17 @@ class _ReviewPageState extends State<ReviewPage> {
                           ],
                         ),
                         const SizedBox(height: AppSpace.lg),
-                        Text(
-                          'Ceritakan pengalamanmu (opsional)',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        TextField(
+                        AppInput(
+                          label: 'Ceritakan pengalamanmu (opsional)',
                           controller: _comment,
-                          maxLength: 500,
+                          enabled: !_busy,
+                          hint: 'Misal: rotinya masih lembut, kasir cepat cek kode…',
+                          help: 'Hindari nomor HP atau data pribadi.',
                           minLines: 5,
                           maxLines: 7,
+                          maxLength: 500,
+                          maxLengthEnforcement: MaxLengthEnforcement.enforced,
                           onChanged: (_) => setState(() => _reviewError = null),
-                          decoration: const InputDecoration(
-                            hintText: 'Misal: rotinya masih lembut, kasir cepat cek kode…',
-                            helperText: 'Hindari nomor HP atau data pribadi.',
-                            border: OutlineInputBorder(),
-                          ),
                         ),
                         if (_reviewError != null)
                           Padding(
@@ -979,14 +983,14 @@ class _ReviewPageState extends State<ReviewPage> {
                                         ),
                                       ),
                                       const SizedBox(width: AppSpace.sm),
-                                      OutlinedButton(
+                                      AppButton.secondary(
+                                        'Batal',
                                         onPressed: _busy
                                             ? null
                                             : () => setState(
                                                 () =>
                                                     _confirmFormDelete = false,
                                               ),
-                                        child: const Text('Batal'),
                                       ),
                                     ],
                                   ),
@@ -1022,21 +1026,32 @@ class _ReviewPageState extends State<ReviewPage> {
                                   : 'Laporanmu ${_feedback!.complaint!.statusLabel.toLowerCase()}.',
                             ),
                             const SizedBox(height: AppSpace.sm),
-                            OutlinedButton.icon(
-                              onPressed: () => Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ComplaintPage(
-                                    reservationId: widget.reservationId!,
+                            AppButton.secondary(
+                              _feedback?.complaint == null
+                                  ? 'Laporkan masalah'
+                                  : 'Lihat laporan',
+                              icon: Icons.flag_outlined,
+                              onPressed: () async {
+                                await Navigator.push<void>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ComplaintPage(
+                                      reservationId: widget.reservationId!,
+                                    ),
                                   ),
-                                ),
-                              ),
-                              icon: const Icon(Icons.flag_outlined),
-                              label: Text(
-                                _feedback?.complaint == null
-                                    ? 'Laporkan masalah'
-                                    : 'Lihat laporan',
-                              ),
+                                );
+                                if (!mounted) return;
+                                try {
+                                  final feedback = await ReviewApi.feedback(
+                                    widget.reservationId!,
+                                  );
+                                  if (!mounted) return;
+                                  setState(() => _feedback = feedback);
+                                } on ApiException catch (e) {
+                                  if (!context.mounted) return;
+                                  showMessage(context, e.message);
+                                }
+                              },
                             ),
                           ],
                         ),

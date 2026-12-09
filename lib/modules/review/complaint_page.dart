@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
@@ -29,6 +30,7 @@ class _ComplaintPageState extends State<ComplaintPage> {
   Reservation? _order;
   ReservationFeedback? _feedback;
   ComplaintRecord? _sentComplaint;
+  bool _newlySubmitted = false;
   String _reason = 'hygiene';
   String? _error;
   bool _loading = true;
@@ -87,7 +89,12 @@ class _ComplaintPageState extends State<ComplaintPage> {
         reason: _reason,
         description: description,
       );
-      if (mounted) setState(() => _sentComplaint = complaint);
+      if (mounted) {
+        setState(() {
+          _sentComplaint = complaint;
+          _newlySubmitted = true;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message);
     } finally {
@@ -127,9 +134,9 @@ class _ComplaintPageState extends State<ComplaintPage> {
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Row(
                   children: [
-                    OutlinedButton(
+                    AppButton.secondary(
+                      'Batal',
                       onPressed: () => Navigator.maybePop(context),
-                      child: const Text('Batal'),
                     ),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(
@@ -183,21 +190,18 @@ class _ComplaintPageState extends State<ComplaintPage> {
           const SizedBox(height: AppSpace.sm),
         ],
         const SizedBox(height: AppSpace.md),
-        Text('Detail masalah', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppSpace.sm),
-        TextField(
+        AppInput(
+          label: 'Detail masalah',
           controller: _description,
+          hint: 'Ceritakan apa yang terjadi agar kami bisa menindaklanjuti laporanmu.',
           minLines: 5,
           maxLines: 7,
           maxLength: 2000,
+          maxLengthEnforcement: MaxLengthEnforcement.enforced,
+          errorText: _attemptedSubmit && _description.text.trim().length < 10
+              ? 'Jelaskan masalah minimal 10 karakter.'
+              : null,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            hintText: 'Ceritakan apa yang terjadi agar kami bisa menindaklanjuti laporanmu.',
-            border: const OutlineInputBorder(),
-            errorText: _attemptedSubmit && _description.text.trim().length < 10
-                ? 'Jelaskan masalah minimal 10 karakter.'
-                : null,
-          ),
         ),
         const SizedBox(height: AppSpace.md),
         Container(
@@ -324,12 +328,27 @@ class _ComplaintPageState extends State<ComplaintPage> {
       ),
       const SizedBox(height: AppSpace.lg),
       Text(
-        'Laporanmu sudah diterima',
+        _newlySubmitted
+            ? 'Laporanmu sudah diterima'
+            : switch (complaint.status) {
+                ComplaintStatus.open => 'Laporan diterima',
+                ComplaintStatus.reviewed => 'Laporan sedang ditinjau',
+                ComplaintStatus.resolved => 'Laporan selesai ditangani',
+              },
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       const SizedBox(height: AppSpace.sm),
       Text(
-        'Tim HABISIN akan meninjau laporan ini. Terima kasih sudah membantu menjaga keamanan makanan.',
+        _newlySubmitted
+            ? 'Tim HABISIN akan meninjau laporan ini. Terima kasih sudah membantu menjaga keamanan makanan.'
+            : switch (complaint.status) {
+                ComplaintStatus.open =>
+                  'Tim HABISIN akan meninjau laporan ini.',
+                ComplaintStatus.reviewed =>
+                  'Tim HABISIN sedang meninjau laporan ini.',
+                ComplaintStatus.resolved =>
+                  'Laporan ini telah selesai ditangani oleh tim HABISIN.',
+              },
         style: Theme.of(context).textTheme.bodyLarge,
       ),
       const SizedBox(height: AppSpace.lg),
@@ -349,6 +368,8 @@ class _ComplaintPageState extends State<ComplaintPage> {
           ),
         ),
       ),
+      const SizedBox(height: AppSpace.sm),
+      Text('Status: ${complaint.statusLabel}'),
       const SizedBox(height: AppSpace.lg),
       AppButton(
         'Kembali ke pesanan',
@@ -373,17 +394,17 @@ class _ComplaintPageState extends State<ComplaintPage> {
         style: TextStyle(color: c.textMuted),
       ),
       const SizedBox(height: AppSpace.lg),
-      OutlinedButton(
+      AppButton.secondary(
+        'Kembali',
         onPressed: () => Navigator.maybePop(context),
-        child: const Text('Lihat pesanan saya'),
       ),
     ],
   );
 
   String _dateTime(DateTime? date) {
     if (date == null) return '—';
-    final local = date.toLocal();
-    return '${local.day} ${_monthName(local.month)} ${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+    final wib = date.toUtc().add(const Duration(hours: 7));
+    return '${wib.day} ${_monthName(wib.month)} ${wib.hour.toString().padLeft(2, '0')}.${wib.minute.toString().padLeft(2, '0')}';
   }
 
   String _monthName(int month) => const [
