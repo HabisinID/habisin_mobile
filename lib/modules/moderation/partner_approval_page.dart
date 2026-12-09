@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import 'moderation_api.dart';
+import 'moderation_config.dart';
+import 'moderation_parser.dart';
 
 class PartnerApprovalPage extends StatefulWidget {
-  const PartnerApprovalPage({super.key});
+  const PartnerApprovalPage({super.key, this.isActive = true});
+
+  final bool isActive;
 
   @override
   State<PartnerApprovalPage> createState() => _PartnerApprovalPageState();
@@ -13,34 +17,36 @@ class PartnerApprovalPage extends StatefulWidget {
 
 class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
   final ModerationApi _api = ModerationApi();
-  final bool _useDummy = true;
+  static const bool _useDummy = ModerationConfig.useDummy;
   bool _isLoading = false;
   bool _isSubmitting = false;
   String? _error;
   int? _selectedId;
 
-  final List<Map<String, dynamic>> partners = [
-    {
-      'id': 1,
-      'name': 'Budi Santoso',
-      'username': 'budi123',
-      'email': 'budi@example.com',
-      'status': 'pending',
-      'requested_at': DateTime.now()
-          .subtract(const Duration(hours: 21))
-          .toIso8601String(),
-    },
-    {
-      'id': 2,
-      'name': 'Andi Pratama',
-      'username': 'andi123',
-      'email': 'andi@example.com',
-      'status': 'pending',
-      'requested_at': DateTime.now()
-          .subtract(const Duration(hours: 11))
-          .toIso8601String(),
-    },
-  ];
+  final List<Map<String, dynamic>> partners = _useDummy
+      ? [
+          {
+            'id': 1,
+            'name': 'Budi Santoso',
+            'username': 'budi123',
+            'email': 'budi@example.com',
+            'status': 'pending',
+            'requested_at': DateTime.now()
+                .subtract(const Duration(hours: 21))
+                .toIso8601String(),
+          },
+          {
+            'id': 2,
+            'name': 'Andi Pratama',
+            'username': 'andi123',
+            'email': 'andi@example.com',
+            'status': 'pending',
+            'requested_at': DateTime.now()
+                .subtract(const Duration(hours: 11))
+                .toIso8601String(),
+          },
+        ]
+      : [];
 
   DateTime? _requested(Map<String, dynamic> partner) =>
       DateTime.tryParse('${partner['requested_at'] ?? ''}');
@@ -121,6 +127,15 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
     fetchPartners();
   }
 
+  @override
+  void didUpdateWidget(covariant PartnerApprovalPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (!oldWidget.isActive && widget.isActive) {
+      fetchPartners();
+    }
+  }
+
   Future<void> fetchPartners() async {
     if (_useDummy || _isLoading) return;
     setState(() {
@@ -129,13 +144,11 @@ class _PartnerApprovalPageState extends State<PartnerApprovalPage> {
     });
     try {
       final response = await _api.getPartners();
-      final List<dynamic> data = response is List
-          ? response
-          : response['results'];
+      final data = ModerationParser.parseList(response);
       if (!mounted) return;
       setState(() {
         partners.clear();
-        partners.addAll(data.map((item) => Map<String, dynamic>.from(item)));
+        partners.addAll(data);
         if (!_pending.any((p) => p['id'] == _selectedId)) _selectedId = null;
       });
     } catch (e) {

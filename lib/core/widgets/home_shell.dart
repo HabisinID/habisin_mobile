@@ -93,6 +93,17 @@ class _RoleShell extends StatefulWidget {
 class _RoleShellState extends State<_RoleShell> {
   int _index = 0;
 
+  Widget _buildTabPage(int i, _Tab tab) {
+    if (widget.role != Role.admin) return tab.page;
+
+    return switch (i) {
+      1 => PartnerApprovalPage(isActive: _index == 1),
+      2 => AdminListingsPage(isActive: _index == 2),
+      4 => ModerationLogPage(isActive: _index == 4),
+      _ => tab.page,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final tabs = _tabs[widget.role]!;
@@ -122,7 +133,7 @@ class _RoleShellState extends State<_RoleShell> {
             Visibility(
               visible: i == _index,
               maintainState: true,
-              child: t.page,
+              child: _buildTabPage(i, t),
             ),
         ],
       ),

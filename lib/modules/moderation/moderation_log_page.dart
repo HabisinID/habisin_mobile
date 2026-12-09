@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import 'moderation_api.dart';
+import 'moderation_config.dart';
+import 'moderation_parser.dart';
 
 class ModerationLogPage extends StatefulWidget {
-  const ModerationLogPage({super.key});
+  const ModerationLogPage({super.key, this.isActive = true});
+
+  final bool isActive;
 
   @override
   State<ModerationLogPage> createState() => _ModerationLogPageState();
@@ -14,7 +18,7 @@ class ModerationLogPage extends StatefulWidget {
 class _ModerationLogPageState extends State<ModerationLogPage> {
   final ModerationApi _api = ModerationApi();
 
-  final bool _useDummy = true;
+  static const bool _useDummy = ModerationConfig.useDummy;
 
   bool _isLoading = false;
   bool _isSubmitting = false;
@@ -33,24 +37,26 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     'RESTORE_LISTING',
   ];
 
-  final List<Map<String, dynamic>> logs = [
-    {
-      'id': 1,
-      'admin_username': 'admin',
-      'action_type': 'APPROVE_PARTNER',
-      'target_name': 'Budi Santoso',
-      'reason': 'Pendaftaran mitra disetujui',
-      'created_at': '2026-12-07 10:00',
-    },
-    {
-      'id': 2,
-      'admin_username': 'admin',
-      'action_type': 'TAKEDOWN_LISTING',
-      'target_name': 'Roti Cokelat',
-      'reason': 'Makanan tidak layak konsumsi',
-      'created_at': '2026-12-07 10:30',
-    },
-  ];
+  final List<Map<String, dynamic>> logs = _useDummy
+      ? [
+          {
+            'id': 1,
+            'admin_username': 'admin',
+            'action_type': 'APPROVE_PARTNER',
+            'target_name': 'Budi Santoso',
+            'reason': 'Pendaftaran mitra disetujui',
+            'created_at': '2026-12-07 10:00',
+          },
+          {
+            'id': 2,
+            'admin_username': 'admin',
+            'action_type': 'TAKEDOWN_LISTING',
+            'target_name': 'Roti Cokelat',
+            'reason': 'Makanan tidak layak konsumsi',
+            'created_at': '2026-12-07 10:30',
+          },
+        ]
+      : [];
 
   Future<void> fetchLogs() async {
     if (_useDummy || _isLoading) {
@@ -65,13 +71,7 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
     try {
       final response = await _api.getLogs();
 
-      final List<dynamic> data = response is List
-          ? response
-          : response['results'];
-
-      final items = data
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
+      final items = ModerationParser.parseList(response);
 
       if (!mounted) {
         return;
@@ -400,6 +400,15 @@ class _ModerationLogPageState extends State<ModerationLogPage> {
   void initState() {
     super.initState();
     fetchLogs();
+  }
+
+  @override
+  void didUpdateWidget(covariant ModerationLogPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (!oldWidget.isActive && widget.isActive) {
+      fetchLogs();
+    }
   }
 
   @override

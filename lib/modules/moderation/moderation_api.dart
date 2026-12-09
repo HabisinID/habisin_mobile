@@ -5,10 +5,7 @@ class ModerationApi {
 
   //  S U M M A R Y
   Future<dynamic> getSummary() async {
-    return await _api.request(
-      'GET',
-      'admin/summary',
-    );
+    return await _api.request('GET', 'admin/summary');
   }
 
   // ==================================

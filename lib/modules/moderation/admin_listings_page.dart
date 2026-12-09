@@ -4,9 +4,13 @@ import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
 import '../../core/services/api_service.dart';
 import 'moderation_api.dart';
+import 'moderation_config.dart';
+import 'moderation_parser.dart';
 
 class AdminListingsPage extends StatefulWidget {
-  const AdminListingsPage({super.key});
+  const AdminListingsPage({super.key, this.isActive = true});
+
+  final bool isActive;
 
   @override
   State<AdminListingsPage> createState() => _AdminListingsPageState();
@@ -15,7 +19,7 @@ class AdminListingsPage extends StatefulWidget {
 class _AdminListingsPageState extends State<AdminListingsPage> {
   final ModerationApi _api = ModerationApi();
 
-  final bool _useDummy = true;
+  static const bool _useDummy = ModerationConfig.useDummy;
 
   bool _isLoading = false;
   bool _isSubmitting = false;
@@ -25,36 +29,38 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
   String _sort = 'Terbaru';
   final _searchController = TextEditingController();
 
-  final List<Map<String, dynamic>> listings = [
-    {
-      'id': 1,
-      'name': 'Roti Cokelat',
-      'store': 'Bakery Sejahtera',
-      'price': 10000,
-      'stock': 5,
-      'taken_down': false,
-      'active': true,
-    },
-    {
-      'id': 2,
-      'name': 'Nasi Ayam',
-      'store': 'Warung Nusantara',
-      'price': 15000,
-      'stock': 8,
-      'taken_down': false,
-      'active': true,
-    },
-    {
-      'id': 3,
-      'name': 'Donat Premium',
-      'store': 'Bakery Bahagia',
-      'price': 8000,
-      'stock': 3,
-      'taken_down': true,
-      'active': false,
-      'takedown_reason': 'Kualitas makanan perlu diperiksa kembali.',
-    },
-  ];
+  final List<Map<String, dynamic>> listings = _useDummy
+      ? [
+          {
+            'id': 1,
+            'name': 'Roti Cokelat',
+            'store': 'Bakery Sejahtera',
+            'price': 10000,
+            'stock': 5,
+            'taken_down': false,
+            'active': true,
+          },
+          {
+            'id': 2,
+            'name': 'Nasi Ayam',
+            'store': 'Warung Nusantara',
+            'price': 15000,
+            'stock': 8,
+            'taken_down': false,
+            'active': true,
+          },
+          {
+            'id': 3,
+            'name': 'Donat Premium',
+            'store': 'Bakery Bahagia',
+            'price': 8000,
+            'stock': 3,
+            'taken_down': true,
+            'active': false,
+            'takedown_reason': 'Kualitas makanan perlu diperiksa kembali.',
+          },
+        ]
+      : [];
 
   bool _removed(Map<String, dynamic> item) =>
       item['taken_down'] == true || item['moderated_at'] != null;
@@ -120,6 +126,15 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
   }
 
   @override
+  void didUpdateWidget(covariant AdminListingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (!oldWidget.isActive && widget.isActive) {
+      fetchListings();
+    }
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -133,12 +148,7 @@ class _AdminListingsPageState extends State<AdminListingsPage> {
     });
     try {
       final response = await _api.getListings();
-      final List<dynamic> data = response is List
-          ? response
-          : response['results'];
-      final items = data
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
+      final items = ModerationParser.parseList(response);
       if (!mounted) return;
       setState(() {
         listings.clear();
