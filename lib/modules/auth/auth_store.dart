@@ -185,7 +185,10 @@ class AuthStore extends LoadNotifier<User?> {
     }
   }
 
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(String password) =>
+      _serializeAuthTransition(() => _deleteAccount(password));
+
+  Future<void> _deleteAccount(String password) async {
     _ensureAccountMutationAllowed();
     await AuthApi.deleteAccount(password);
     _accountGeneration++;
