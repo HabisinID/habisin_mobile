@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../auth/auth_store.dart';
 import '../order/order_ui.dart';
+import '../store/partner_store_notifier.dart';
 import 'cashier_store.dart';
 import 'models/verification.dart';
 import 'scan_page.dart';
@@ -96,7 +99,9 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final auth = context.watch<AuthStore>();
     final store = context.watch<CashierStore>();
+    final partnerStores = context.watch<PartnerStoreNotifier>();
     final recent = store.data?.entries;
     final loadError = store.error;
     final result = store.result;
@@ -109,10 +114,62 @@ class _CashierPageState extends State<CashierPage> with AutoRefresh {
         Text('${clock(DateTime.now())} WIB${waiting == null ? '' : ' · $waiting belum diambil'}', style: t.bodySmall),
       ],
     );
+    if (auth.user != null && !auth.user!.isPartner) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.xxxl),
+        children: [
+          header,
+          const SizedBox(height: AppSpace.lg),
+          const StateView(
+            icon: Icons.lock_outline,
+            title: 'Akses ditolak',
+            message: 'Verifikasi kode hanya tersedia untuk akun mitra.',
+          ),
+        ],
+      );
+    }
+    if (recent == null && loadError != null && loadError.needsLogin) {
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.xxxl),
+          children: [
+            header,
+            const SizedBox(height: AppSpace.lg),
+            LoadError(loadError, onRetry: refresh),
+          ],
+        ),
+      );
+    }
     final handed = store.handed;
     final input = <Widget>[
       header,
       const SizedBox(height: AppSpace.md),
+      if (partnerStores.data != null && partnerStores.stores.isEmpty) ...[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Belum ada toko terdaftar', style: t.titleSmall),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'Daftarkan toko di Profil Toko agar pesanan pembeli dan kode ambil bisa masuk.',
+                  style: t.bodySmall,
+                ),
+                const SizedBox(height: AppSpace.sm),
+                AppButton.secondary(
+                  'Daftarkan toko',
+                  onPressed: () => Navigator.pushNamed(context, AppRoutes.store),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpace.md),
+      ],
       if (loadError != null && recent != null) ErrorBand(loadError.message),
       Shake(
         trigger: _shakes == 0 ? null : _shakes,

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../auth/auth_store.dart';
 import '../catalog/models/listing.dart';
 import '../verification/ticket_page.dart';
 import 'models/reservation.dart';
@@ -64,6 +65,8 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
   }
 
   Future<void> _load() async {
+    final user = context.read<AuthStore>().user;
+    if (user != null && !user.isBuyer) return;
     setState(() => _loadError = null);
     try {
       final policy = await OrderApi.policy(_listing.id);
@@ -176,6 +179,19 @@ class _OrderSummaryPageState extends State<OrderSummaryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthStore>();
+    if (auth.user != null && !auth.user!.isBuyer) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ringkasan pesanan')),
+        body: StateView(
+          icon: Icons.lock_outline,
+          title: 'Khusus akun pembeli',
+          message: 'Pemesanan makanan surplus hanya tersedia untuk akun pembeli.',
+          action: 'Kembali',
+          onAction: () => Navigator.pop(context),
+        ),
+      );
+    }
     final ready = _max != null && _loadError == null;
     return Scaffold(
       appBar: AppBar(title: const Text('Ringkasan pesanan')),

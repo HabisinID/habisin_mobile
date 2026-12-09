@@ -77,15 +77,18 @@ class AppInput extends StatelessWidget {
     this.controller,
     this.hint,
     this.help,
+    this.errorText,
     this.validator,
     this.onChanged,
     this.keyboardType,
     this.obscureText = false,
+    this.minLines,
     this.maxLines = 1,
     this.prefixIcon,
     this.suffix,
     this.textInputAction,
     this.maxLength,
+    this.maxLengthEnforcement = MaxLengthEnforcement.none,
     this.enabled = true,
     this.autofocus = false,
   });
@@ -94,10 +97,12 @@ class AppInput extends StatelessWidget {
   final TextEditingController? controller;
   final String? hint;
   final String? help;
+  final String? errorText;
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onChanged;
   final TextInputType? keyboardType;
   final bool obscureText;
+  final int? minLines;
   final int maxLines;
   final IconData? prefixIcon;
   final Widget? suffix;
@@ -106,6 +111,7 @@ class AppInput extends StatelessWidget {
   /// Batas karakter: penghitung tampil, dan lebih dari batas = error di bawah kolom
   /// (teks tidak dipotong diam-diam, jadi pengguna tahu apa yang harus diperbaiki).
   final int? maxLength;
+  final MaxLengthEnforcement maxLengthEnforcement;
   final bool enabled;
   final bool autofocus;
 
@@ -125,16 +131,18 @@ class AppInput extends StatelessWidget {
         TextFormField(
           controller: controller,
           validator: _validate,
+          forceErrorText: errorText,
           // Error muncul begitu pengguna mengetik, bukan baru saat tombol ditekan.
           autovalidateMode: AutovalidateMode.onUserInteraction,
           onChanged: onChanged,
           maxLength: maxLength,
-          maxLengthEnforcement: MaxLengthEnforcement.none,
+          maxLengthEnforcement: maxLengthEnforcement,
           enabled: enabled,
           autofocus: autofocus,
           keyboardType: keyboardType,
           obscureText: obscureText,
           maxLines: maxLines,
+          minLines: minLines,
           textInputAction: textInputAction,
           style: Theme.of(context).textTheme.bodyLarge,
           decoration: InputDecoration(
@@ -629,7 +637,7 @@ void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(c
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(message)));
 
-/// Gagal memuat: ajakan masuk bila server menolak sesi, selain itu coba lagi.
+/// Gagal memuat: ajakan masuk bila server menolak sesi, menunggu persetujuan bila mitra belum disetujui, selain itu coba lagi.
 class LoadError extends StatelessWidget {
   const LoadError(this.error, {super.key, required this.onRetry});
 
@@ -639,7 +647,16 @@ class LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!error.needsLogin) return StateView.error(message: error.message, onAction: onRetry);
-    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain (mis. mitra belum disetujui) dipakai apa adanya.
+    if (error.status == 403 && error.message.toLowerCase().contains('disetujui')) {
+      return StateView(
+        icon: Icons.hourglass_top_outlined,
+        title: 'Menunggu persetujuan admin',
+        message: error.message,
+        action: 'Muat ulang status',
+        onAction: onRetry,
+      );
+    }
+    // Pesan bawaan DRF untuk "belum login" berbahasa Inggris; pesan lain dipakai apa adanya.
     final anonymous = error.message.startsWith('Authentication credentials');
     return StateView(
       icon: Icons.lock_outline,

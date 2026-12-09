@@ -1,20 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../core/widgets/module_page.dart';
+import '../dashboard/admin_dashboard_page.dart';
 
+/// Keep the admin navigation entry while the statistics UI lives in Module 10.
 class AdminSummaryPage extends StatelessWidget {
   const AdminSummaryPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const ModulePage(
-      module: 6,
-      title: 'Ringkasan Admin',
-      owner: 'Damica Adreeza Ramadhan',
-      standalone: false,
-      endpoints: [
-        'GET /api/admin/summary',
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const AdminDashboardPage();
 }

@@ -8,6 +8,7 @@ import '../../core/widgets/components.dart';
 import '../map/store_detail_page.dart';
 import '../order/order_summary_page.dart';
 import '../order/order_ui.dart';
+import '../review/store_reviews_page.dart';
 import 'catalog_store.dart';
 import 'models/listing.dart';
 
@@ -42,7 +43,8 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
   }
 
   /// Ambil snapshot listing terbaru dari CatalogStore bila sudah dimuat ulang setelah memesan.
-  Listing _currentListing(CatalogStore store) => store.byId(widget.listing.id) ?? widget.listing;
+  Listing _currentListing(CatalogStore store) =>
+      store.byId(widget.listing.id) ?? widget.listing;
 
   /// Buka halaman profil toko publik dari halaman detail produk.
   void _openStore(BuildContext context, Listing listing) {
@@ -53,7 +55,10 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
     Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => StoreDetailPage(storeId: listing.storeId, initialStoreName: listing.store),
+        builder: (_) => StoreDetailPage(
+          storeId: listing.storeId,
+          initialStoreName: listing.store,
+        ),
       ),
     );
   }
@@ -83,8 +88,9 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
     final store = context.watch<CatalogStore>();
     final listing = _currentListing(store);
     final distanceText = store.distanceLabel(listing);
-    final savingsAmount =
-        listing.originalPrice > listing.price ? listing.originalPrice - listing.price : 0;
+    final savingsAmount = listing.originalPrice > listing.price
+        ? listing.originalPrice - listing.price
+        : 0;
 
     return Scaffold(
       backgroundColor: c.bg,
@@ -100,7 +106,12 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                 left: [
                   _buildHeroPhoto(context, listing, showBackButton: false),
                   const SizedBox(height: AppSpace.lg),
-                  _buildTitleAndPrice(context, listing, distanceText, savingsAmount),
+                  _buildTitleAndPrice(
+                    context,
+                    listing,
+                    distanceText,
+                    savingsAmount,
+                  ),
                   if (listing.description.isNotEmpty) ...[
                     const SizedBox(height: AppSpace.xl),
                     _buildDescriptionSection(context, listing),
@@ -129,7 +140,12 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildTitleAndPrice(context, listing, distanceText, savingsAmount),
+                      _buildTitleAndPrice(
+                        context,
+                        listing,
+                        distanceText,
+                        savingsAmount,
+                      ),
                       const SizedBox(height: AppSpace.xl),
                       _buildPickupCard(context, listing),
                       if (listing.description.isNotEmpty) ...[
@@ -153,17 +169,23 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
   }
 
   /// Foto produk 4:3 dengan tombol kembali lingkaran putih 44px dan stiker harga di kiri bawah (2a).
-  Widget _buildHeroPhoto(BuildContext context, Listing listing, {required bool showBackButton}) {
+  Widget _buildHeroPhoto(
+    BuildContext context,
+    Listing listing, {
+    required bool showBackButton,
+  }) {
     final c = AppColors.of(context);
     final stickerKind = listing.isDonation
         ? StickerKind.free
         : listing.isUrgent
-            ? StickerKind.urgent
-            : StickerKind.price;
+        ? StickerKind.urgent
+        : StickerKind.price;
     final stickerLabel = listing.isDonation ? 'Gratis' : rupiah(listing.price);
 
     return ClipRRect(
-      borderRadius: showBackButton ? BorderRadius.zero : BorderRadius.circular(AppRadius.md),
+      borderRadius: showBackButton
+          ? BorderRadius.zero
+          : BorderRadius.circular(AppRadius.md),
       child: AspectRatio(
         aspectRatio: 4 / 3,
         child: Stack(
@@ -175,8 +197,11 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                   ? Image.network(
                       listing.image!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          Icon(Icons.fastfood_outlined, size: 56, color: c.textMuted),
+                      errorBuilder: (_, _, _) => Icon(
+                        Icons.fastfood_outlined,
+                        size: 56,
+                        color: c.textMuted,
+                      ),
                     )
                   : Icon(Icons.fastfood_outlined, size: 56, color: c.textMuted),
             ),
@@ -190,7 +215,10 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                   elevation: 2,
                   child: IconButton(
                     tooltip: 'Kembali',
-                    icon: const Icon(Icons.arrow_back, color: Color(0xFF14301F)),
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: Color(0xFF14301F),
+                    ),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ),
@@ -233,8 +261,13 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    distanceText.isNotEmpty ? '${listing.store} · $distanceText' : listing.store,
-                    style: t.bodyMedium?.copyWith(color: c.primary, fontWeight: FontWeight.w700),
+                    distanceText.isNotEmpty
+                        ? '${listing.store} · $distanceText'
+                        : listing.store,
+                    style: t.bodyMedium?.copyWith(
+                      color: c.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -246,6 +279,23 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
         const SizedBox(height: AppSpace.xs),
         Text(listing.name, style: t.headlineSmall),
         const SizedBox(height: AppSpace.sm),
+        if (listing.storeId > 0)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.star_outline),
+              label: const Text('Lihat rating & ulasan toko'),
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => StoreReviewsPage(
+                    storeId: listing.storeId,
+                    storeName: listing.store,
+                  ),
+                ),
+              ),
+            ),
+          ),
 
         // Blok harga: harga sekarang 24 mono + normal dicoret + persentase hemat
         Wrap(
@@ -272,11 +322,17 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
               ),
           ],
         ),
-        if (listing.discountPercent > 0 && savingsAmount > 0 && !listing.isDonation) ...[
+        if (listing.discountPercent > 0 &&
+            savingsAmount > 0 &&
+            !listing.isDonation) ...[
           const SizedBox(height: 4),
           Text(
             'Hemat ${listing.discountPercent}% · kamu hemat ${rupiah(savingsAmount)} per porsi',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.primary),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: c.primary,
+            ),
           ),
         ],
       ],
@@ -288,7 +344,9 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final urgent = listing.isUrgent;
-    final ratio = listing.pickupEnd != null ? (listing.timeLeft.inMinutes / 180).clamp(0.0, 1.0) : 1.0;
+    final ratio = listing.pickupEnd != null
+        ? (listing.timeLeft.inMinutes / 180).clamp(0.0, 1.0)
+        : 1.0;
 
     return Container(
       width: double.infinity,
@@ -306,8 +364,12 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Ambil sebelum ${listing.deadlineFormatted}', style: t.titleMedium),
-              if (listing.pickupEnd != null) Countdown.fromDuration(listing.timeLeft),
+              Text(
+                'Ambil sebelum ${listing.deadlineFormatted}',
+                style: t.titleMedium,
+              ),
+              if (listing.pickupEnd != null)
+                Countdown.fromDuration(listing.timeLeft),
             ],
           ),
           const SizedBox(height: AppSpace.sm),
@@ -350,12 +412,15 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
     final preparedLabel = listing.preparedAt != null
         ? '${relativeDay(listing.preparedAt!)} ${clock(listing.preparedAt!)} WIB'
         : 'Waktu persiapan belum diinformasikan';
-    final packagingLabel =
-        listing.packaging.isNotEmpty ? listing.packaging : 'Belum diinformasikan';
-    final storageLabel =
-        listing.storageNotes.isNotEmpty ? listing.storageNotes : 'Belum diinformasikan';
-    final allergenLabel =
-        listing.allergens.isNotEmpty ? listing.allergens : 'Tidak ada catatan alergen khusus';
+    final packagingLabel = listing.packaging.isNotEmpty
+        ? listing.packaging
+        : 'Belum diinformasikan';
+    final storageLabel = listing.storageNotes.isNotEmpty
+        ? listing.storageNotes
+        : 'Belum diinformasikan';
+    final allergenLabel = listing.allergens.isNotEmpty
+        ? listing.allergens
+        : 'Tidak ada catatan alergen khusus';
 
     return Container(
       width: double.infinity,
@@ -370,11 +435,23 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
         children: [
           Text('Kebersihan & penyimpanan', style: t.titleSmall),
           const SizedBox(height: AppSpace.md),
-          _InfoIconRow(icon: Icons.schedule_outlined, label: 'Dibuat', value: preparedLabel),
+          _InfoIconRow(
+            icon: Icons.schedule_outlined,
+            label: 'Dibuat',
+            value: preparedLabel,
+          ),
           const SizedBox(height: AppSpace.sm),
-          _InfoIconRow(icon: Icons.inventory_2_outlined, label: 'Kemasan', value: packagingLabel),
+          _InfoIconRow(
+            icon: Icons.inventory_2_outlined,
+            label: 'Kemasan',
+            value: packagingLabel,
+          ),
           const SizedBox(height: AppSpace.sm),
-          _InfoIconRow(icon: Icons.kitchen_outlined, label: 'Disimpan', value: storageLabel),
+          _InfoIconRow(
+            icon: Icons.kitchen_outlined,
+            label: 'Disimpan',
+            value: storageLabel,
+          ),
           const SizedBox(height: AppSpace.sm),
           _InfoIconRow(
             icon: Icons.warning_amber_outlined,
@@ -407,12 +484,17 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
           Text('Tempat ambil', style: t.titleSmall),
           const SizedBox(height: AppSpace.xs),
           Text(
-            listing.address.isNotEmpty ? '${listing.store}, ${listing.address}' : listing.store,
+            listing.address.isNotEmpty
+                ? '${listing.store}, ${listing.address}'
+                : listing.store,
             style: t.bodyMedium,
           ),
           if (listing.buyerNotes.isNotEmpty) ...[
             const SizedBox(height: AppSpace.xs),
-            Text(listing.buyerNotes, style: t.bodySmall?.copyWith(color: c.textMuted)),
+            Text(
+              listing.buyerNotes,
+              style: t.bodySmall?.copyWith(color: c.textMuted),
+            ),
           ],
           const SizedBox(height: AppSpace.md),
           AppButton.secondary(
@@ -434,14 +516,14 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
     final note = listing.isDonation
         ? 'Donasi gratis · tanpa layar pembayaran'
         : listing.isUrgent
-            ? 'Batas ambil < 30 menit · pesanan tidak bisa dibatalkan'
-            : 'Tunjukkan kode klaim di kasir sebelum ${listing.deadlineFormatted}';
+        ? 'Batas ambil < 30 menit · pesanan tidak bisa dibatalkan'
+        : 'Tunjukkan kode klaim di kasir sebelum ${listing.deadlineFormatted}';
 
     final buttonLabel = !listing.isAvailable
         ? 'Stok Habis'
         : listing.isDonation
-            ? 'Klaim gratis'
-            : 'Pesan makanan ini';
+        ? 'Klaim gratis'
+        : 'Pesan makanan ini';
 
     return Container(
       decoration: BoxDecoration(
@@ -456,7 +538,9 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
           children: [
             Text(
               note,
-              style: t.bodySmall?.copyWith(color: listing.isUrgent ? c.warning : c.textMuted),
+              style: t.bodySmall?.copyWith(
+                color: listing.isUrgent ? c.warning : c.textMuted,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -466,7 +550,9 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
               icon: listing.isDonation
                   ? Icons.volunteer_activism_outlined
                   : Icons.shopping_bag_outlined,
-              onPressed: listing.isAvailable ? () => _openOrder(context, listing) : null,
+              onPressed: listing.isAvailable
+                  ? () => _openOrder(context, listing)
+                  : null,
             ),
           ],
         ),
@@ -506,7 +592,9 @@ class _InfoIconRow extends StatelessWidget {
               Text(label, style: t.bodySmall?.copyWith(color: c.textMuted)),
               Text(
                 value,
-                style: t.bodyMedium?.copyWith(color: highlight ? c.error : c.text),
+                style: t.bodyMedium?.copyWith(
+                  color: highlight ? c.error : c.text,
+                ),
               ),
             ],
           ),

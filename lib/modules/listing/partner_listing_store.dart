@@ -1,5 +1,6 @@
 /// State inventaris makanan surplus milik Mitra (Modul 3) memakai Provider.
 /// Mengelola CRUD listing, filter status (Tayang/Habis/Nonaktif/Semua), ubah stok, dan sold-out.
+/// Menggunakan [LoadNotifier] agar status 401/403, loading, dan pembersihan sesi sinkron dengan Modul 1.
 library;
 
 import 'dart:typed_data';
@@ -16,6 +17,9 @@ enum PartnerListingFilter { all, live, soldOut, inactive }
 class PartnerListingStore extends LoadNotifier<List<Listing>> {
   PartnerListingFilter filter = PartnerListingFilter.all;
 
+  /// Token undo per listing dari `POST /sold-out`, dipakai saat memulihkan status habis.
+  final Map<int, String> _undoTokens = {};
+
   /// Daftar toko milik mitra (`GET /api/partner/stores`) untuk pilihan multi-toko.
   List<StoreDetail> stores = const [];
 
@@ -27,7 +31,9 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
   Future<List<Listing>> fetch() async {
     final results = await Future.wait<Object>([
       ApiService.instance.fetchPartnerListings(),
-      ApiService.instance.fetchPartnerStores().catchError((_) => const <StoreDetail>[]),
+      ApiService.instance.fetchPartnerStores().catchError(
+        (_) => const <StoreDetail>[],
+      ),
     ]);
     final listings = results[0] as List<Listing>;
     final fetchedStores = results[1] as List<StoreDetail>;
@@ -56,13 +62,17 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
     }
 
     // Reset filter toko jika toko terpilih sudah tidak ada
-    if (selectedStoreId != null && !stores.any((s) => s.id == selectedStoreId)) {
+    if (selectedStoreId != null &&
+        !stores.any((s) => s.id == selectedStoreId)) {
       selectedStoreId = null;
     }
     return listings;
   }
 
   List<Listing> get allItems => data ?? const <Listing>[];
+
+  /// Alias seluruh inventaris tanpa filter (nama getter lama, dipakai modul lain & test integrasi).
+  List<Listing> get listings => allItems;
 
   /// Daftar listing yang sudah disaring berdasarkan cabang toko (bila dipilih).
   List<Listing> get _storeScopedItems => selectedStoreId == null
@@ -78,7 +88,8 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
       _storeScopedItems.where((e) => _matches(e, filter)).toList();
 
   /// Listing terbaru untuk fitur "Salin dari listing kemarin" di form tambah (design.pen ob72c).
-  Listing? get latestItem => _storeScopedItems.isNotEmpty ? _storeScopedItems.first : null;
+  Listing? get latestItem =>
+      _storeScopedItems.isNotEmpty ? _storeScopedItems.first : null;
 
   /// Ubah filter cabang toko (null = semua toko).
   void setStoreFilter(int? storeId) {
@@ -88,11 +99,13 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
   }
 
   bool _matches(Listing item, PartnerListingFilter target) => switch (target) {
-        PartnerListingFilter.all => true,
-        PartnerListingFilter.live => item.active && item.stock > 0 && !item.takenDown,
-        PartnerListingFilter.soldOut => item.active && item.stock == 0 && !item.takenDown,
-        PartnerListingFilter.inactive => !item.active || item.takenDown,
-      };
+    PartnerListingFilter.all => true,
+    PartnerListingFilter.live =>
+      item.active && item.stock > 0 && !item.takenDown,
+    PartnerListingFilter.soldOut =>
+      item.active && item.stock == 0 && !item.takenDown,
+    PartnerListingFilter.inactive => !item.active || item.takenDown,
+  };
 
   /// Ubah chip filter status aktif.
   void setFilter(PartnerListingFilter next) {
@@ -111,15 +124,14 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
     final targets = storeIds.isEmpty ? <int?>[null] : storeIds.cast<int?>();
     final created = <Listing>[];
     for (final sid in targets) {
-      final body = <String, dynamic>{
-        ...payload,
-        'store_id': ?sid,
-      };
-      created.add(await ApiService.instance.createPartnerListing(
-        body,
-        imageBytes: imageBytes,
-        imageFileName: imageFileName,
-      ));
+      final body = <String, dynamic>{...payload, 'store_id': ?sid};
+      created.add(
+        await ApiService.instance.createPartnerListing(
+          body,
+          imageBytes: imageBytes,
+          imageFileName: imageFileName,
+        ),
+      );
     }
     await load(); // Muat ulang inventaris sekali setelah semua toko selesai ditayangkan
     return created;
@@ -153,6 +165,9 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
       imageBytes: imageBytes,
       imageFileName: imageFileName,
     );
+    _undoTokens.remove(
+      id,
+    ); // Data berubah, token undo sold-out lama tidak berlaku lagi
     await load();
     return updated;
   }
@@ -161,30 +176,56 @@ class PartnerListingStore extends LoadNotifier<List<Listing>> {
   Future<void> adjustStock(Listing item, int delta) async {
     final nextStock = (item.stock + delta).clamp(0, 999);
     if (nextStock == item.stock) return;
-    await ApiService.instance.updatePartnerListing(item.id, {'stock': nextStock});
+    await ApiService.instance.updatePartnerListing(item.id, {
+      'stock': nextStock,
+    });
     await load();
   }
 
   /// Aktifkan atau nonaktifkan listing dari sakelar kartu (`PATCH /api/partner/listings/<id>`).
   Future<void> toggleActive(Listing item, bool nextActive) async {
-    await ApiService.instance.updatePartnerListing(item.id, {'active': nextActive});
+    await ApiService.instance.updatePartnerListing(item.id, {
+      'active': nextActive,
+    });
     await load();
   }
 
   /// Tandai listing habis (`POST /sold-out`) atau pulihkan kembali (`POST /undo-sold-out`).
+  /// Token undo disimpan agar pemulihan memakai token yang diterbitkan server.
   Future<void> toggleSoldOut(Listing item) async {
     final isSoldOut = item.stock == 0 || !item.active;
     if (isSoldOut) {
-      await ApiService.instance.undoListingSoldOut(item.id);
+      final token = _undoTokens.remove(item.id);
+      if (token != null) {
+        await ApiService.instance.undoListingSoldOut(item.id, token: token);
+      } else {
+        await ApiService.instance.updatePartnerListing(item.id, {
+          'active': true,
+          if (item.stock == 0) 'stock': 1,
+        });
+      }
     } else {
-      await ApiService.instance.markListingSoldOut(item.id);
+      final token = await ApiService.instance.markListingSoldOut(item.id);
+      if (token != null && token.isNotEmpty) {
+        _undoTokens[item.id] = token;
+      }
     }
     await load();
   }
 
-  /// Hapus listing permanen (`DELETE /api/partner/listings/<id>`) lalu perbarui daftar.
+  /// Hapus listing permanen (`DELETE /api/partner/listings/<id>`) lalu hapus dari daftar lokal.
   Future<void> remove(int id) async {
     await ApiService.instance.deletePartnerListing(id);
-    await load();
+    _undoTokens.remove(id);
+    invalidate(); // Abaikan load yang masih berjalan agar item terhapus tidak muncul kembali
+    data = allItems.where((l) => l.id != id).toList();
+    error = null;
+    notifyListeners();
+  }
+
+  @override
+  void clear() {
+    _undoTokens.clear();
+    super.clear();
   }
 }

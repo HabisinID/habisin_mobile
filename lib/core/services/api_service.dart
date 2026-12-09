@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../modules/catalog/models/listing.dart';
 import '../../modules/catalog/models/store_detail.dart';
@@ -31,10 +33,13 @@ class ApiService {
     'API_URL',
     defaultValue: 'https://rozan-laudzai-habisin-backend.pws.cs.ui.ac.id/api',
   );
+  static const String _sessionPrefsKey = 'habisin-session-cookies';
 
   // Cookie jar sederhana untuk menyimpan sesi dan CSRF token
   final Map<String, String> _cookies = {};
   String? _csrfToken;
+  bool _sessionRestored = false;
+  Future<void>? _restoreFuture;
 
   /// Ambil cookie format Header: `csrftoken=...; sessionid=...`
   String get _cookieHeader {
@@ -42,34 +47,99 @@ class ApiService {
     return _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
   }
 
-  /// Simpan cookies dari response header `set-cookie`
-  void _updateCookies(http.Response response) {
-    final rawCookie = response.headers['set-cookie'];
-    if (rawCookie != null) {
-      final parts = rawCookie.split(',');
-      for (final part in parts) {
-        final pair = part.split(';')[0].trim();
-        final eq = pair.indexOf('=');
-        if (eq > 0) {
-          final name = pair.substring(0, eq).trim();
-          final val = pair.substring(eq + 1).trim();
-          _cookies[name] = val;
-          if (name == 'csrftoken') {
-            _csrfToken = val;
+  /// Muat cookie sesi tersimpan dari SharedPreferences (untuk login persisten di mobile).
+  Future<void> restoreSession() {
+    if (kIsWeb || _sessionRestored) return Future.value();
+    return _restoreFuture ??= _doRestoreSession();
+  }
+
+  Future<void> _doRestoreSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_sessionPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        for (final entry in decoded.entries) {
+          final k = entry.key.toString();
+          final v = entry.value.toString();
+          if (v.isNotEmpty) {
+            _cookies[k] = v;
+            if (k == 'csrftoken') _csrfToken = v;
           }
         }
       }
+    } catch (_) {
+      // Abaikan jika SharedPreferences belum tersedia (mis. unit test tanpa mock prefs).
+    } finally {
+      _sessionRestored = true;
+      _restoreFuture = null;
+    }
+  }
+
+  Future<void> _persistCookies() async {
+    if (kIsWeb) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_cookies.isEmpty) {
+        await prefs.remove(_sessionPrefsKey);
+      } else {
+        await prefs.setString(_sessionPrefsKey, jsonEncode(_cookies));
+      }
+    } catch (_) {
+      // Abaikan jika SharedPreferences belum tersedia.
+    }
+  }
+
+  /// Hapus cookie sesi & CSRF token lokal saat logout atau hapus akun.
+  Future<void> clearSession() async {
+    _cookies.clear();
+    _csrfToken = null;
+    _restoreFuture = null;
+    await _persistCookies();
+    _sessionRestored = false;
+  }
+
+  /// Simpan cookies dari response header `set-cookie`
+  void _updateCookies(http.Response response) {
+    final rawCookie = response.headers['set-cookie'];
+    if (rawCookie == null || rawCookie.isEmpty) return;
+    // Pisahkan hanya pada awal cookie baru (name=value) agar koma pada Expires=... tidak memecah header.
+    final parts = rawCookie.split(RegExp(r',(?=\s*[^;=,\s]+=)'));
+    var changed = false;
+    for (final part in parts) {
+      final segments = part.split(';');
+      final pair = segments[0].trim();
+      final eq = pair.indexOf('=');
+      if (eq <= 0) continue;
+      final name = pair.substring(0, eq).trim();
+      final val = pair.substring(eq + 1).trim();
+      final expired = val.isEmpty ||
+          val == '""' ||
+          segments.skip(1).any((s) => s.trim().toLowerCase() == 'max-age=0');
+      if (expired) {
+        if (_cookies.remove(name) != null) changed = true;
+        if (name == 'csrftoken') _csrfToken = null;
+      } else {
+        if (_cookies[name] != val) changed = true;
+        _cookies[name] = val;
+        if (name == 'csrftoken') _csrfToken = val;
+      }
+    }
+    if (changed) {
+      unawaited(_persistCookies());
     }
   }
 
   /// Handshake CSRF token dari backend
-  Future<String> ensureCsrfToken() async {
-    if (_csrfToken != null && _csrfToken!.isNotEmpty) {
+  Future<String> ensureCsrfToken({bool forceRefresh = false}) async {
+    if (_restoreFuture != null) await _restoreFuture;
+    if (!forceRefresh && _csrfToken != null && _csrfToken!.isNotEmpty) {
       return _csrfToken!;
     }
     try {
       final uri = Uri.parse('$baseUrl/auth/csrf');
-      final res = await http.get(uri);
+      final res = await client.get(uri, headers: _buildHeaders(isJson: false));
       _updateCookies(res);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -114,6 +184,7 @@ class ApiService {
   Future<dynamic> request(String method, String path, [Map<String, dynamic>? data]) async {
     final http.Response response;
     try {
+      if (_restoreFuture != null) await _restoreFuture;
       if (method != 'GET') await ensureCsrfToken().timeout(const Duration(seconds: 15));
       final req = http.Request(method, Uri.parse('$baseUrl/$path'))
         ..headers.addAll(_buildHeaders(isJson: data != null));
@@ -264,16 +335,14 @@ class ApiService {
 
   /// Mengambil inventaris listing toko milik mitra (`GET /api/partner/listings`).
   Future<List<Listing>> fetchPartnerListings() async {
+    final body = await request('GET', 'partner/listings');
     try {
-      final body = await request('GET', 'partner/listings');
       if (body is List) {
         return body.whereType<Map<String, dynamic>>().map(Listing.fromJson).toList();
       }
       return [];
-    } on ApiException catch (e) {
-      // Sebelum Modul 1 (login) selesai, fallback ke listing publik agar UI inventaris tetap bisa didemokan
-      if (e.needsLogin) return fetchListings();
-      rethrow;
+    } catch (_) {
+      throw const ApiException('Format data inventaris mitra dari server tidak sesuai.');
     }
   }
 
@@ -292,7 +361,11 @@ class ApiService {
             fileName: imageFileName ?? 'listing.jpg',
           )
         : await request('POST', 'partner/listings', data);
-    return Listing.fromJson(body as Map<String, dynamic>);
+    try {
+      return Listing.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data listing baru dari server tidak sesuai.');
+    }
   }
 
   /// Memperbarui listing makanan (`PATCH /api/partner/listings/<id>`, JSON atau multipart foto).
@@ -311,7 +384,11 @@ class ApiService {
             fileName: imageFileName ?? 'listing.jpg',
           )
         : await request('PATCH', 'partner/listings/$id', data);
-    return Listing.fromJson(body as Map<String, dynamic>);
+    try {
+      return Listing.fromJson(body as Map<String, dynamic>);
+    } catch (_) {
+      throw const ApiException('Format data pembaruan listing dari server tidak sesuai.');
+    }
   }
 
   /// Menghapus listing makanan (`DELETE /api/partner/listings/<id>`).
@@ -320,12 +397,17 @@ class ApiService {
   }
 
   /// Menandai stok listing menjadi habis (`POST /api/partner/listings/<id>/sold-out`).
-  Future<void> markListingSoldOut(int id) async {
-    await request('POST', 'partner/listings/$id/sold-out');
+  /// Mengembalikan `undo_token` (jika ada) untuk pembatalan dalam 60 detik.
+  Future<String?> markListingSoldOut(int id) async {
+    final body = await request('POST', 'partner/listings/$id/sold-out');
+    if (body is Map<String, dynamic>) {
+      return body['undo_token'] as String?;
+    }
+    return null;
   }
 
   /// Membatalkan tanda habis (`POST /api/partner/listings/<id>/undo-sold-out`).
-  Future<void> undoListingSoldOut(int id) async {
-    await request('POST', 'partner/listings/$id/undo-sold-out');
+  Future<void> undoListingSoldOut(int id, {String? token}) async {
+    await request('POST', 'partner/listings/$id/undo-sold-out', token != null ? {'token': token} : null);
   }
 }
