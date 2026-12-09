@@ -376,6 +376,10 @@ flutter build apk --release
 # hasil: build/app/outputs/flutter-apk/app-release.apk
 ```
 
+### Unduh APK dari GitHub Actions
+
+Workflow **Android APK** membangun APK setiap ada push ke `main` atau `modules-1-and-2`, setiap pull request, dan saat dijalankan manual. Setelah workflow berhasil, buka run di tab **Actions**, lalu unduh artifact **`habisin-android-apk`**. Ekstrak ZIP dan pasang `app-release.apk` di perangkat Android. APK ini ditandatangani dengan debug key untuk distribusi tugas/pengujian langsung; APK ini bukan untuk dipublikasikan ke Google Play.
+
 Secara default, aplikasi memakai backend PWS. Untuk backend lokal, jalankan Django sesuai [panduan repositori web](https://github.com/HabisinID/habisin#menjalankan-demo-lokal), lalu arahkan base URL ke `http://10.0.2.2:8000` (emulator Android). Tambahkan host tersebut ke `ALLOWED_HOSTS` dan `CSRF_TRUSTED_ORIGINS` di backend.
 
 ---
