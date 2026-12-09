@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../catalog/catalog_store.dart';
 import '../catalog/models/listing.dart';
 import '../catalog/models/store_detail.dart';
 import 'partner_listing_store.dart';
@@ -99,8 +100,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     'buyer_notes',
   ];
 
-  // Batas karakter selaras dengan serializer backend DRF (CharField/URLField max 250)
-  static const int _maxUrlChars = 250;
+  // Batas karakter kolom teks selaras dengan serializer backend DRF (URL foto tanpa batas)
   static const int _maxTextChars = 250;
   static const int _cropWidth = 1200;
   static const int _cropHeight = 900;
@@ -167,8 +167,14 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     final item = widget.editing;
     final now = DateTime.now();
 
+    final hasExternalUrl =
+        item?.image != null &&
+        item!.image!.isNotEmpty &&
+        !_isUploadedMediaUrl(item.image);
+
     _nameCtrl = TextEditingController(text: item?.name ?? '');
-    _imageCtrl = TextEditingController(text: item?.image ?? '');
+    // Jangan pernah mengisi input URL dengan URL media internal hasil upload (/media/listings/...)
+    _imageCtrl = TextEditingController(text: hasExternalUrl ? item.image! : '');
     _originalPriceCtrl = TextEditingController(
       text: item != null && item.originalPrice > 0
           ? '${item.originalPrice}'
@@ -190,8 +196,8 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     _pickupEnd =
         item?.pickupEnd?.toLocal() ?? now.add(const Duration(hours: 2));
 
-    // Jika sedang mengedit listing yang sudah punya URL foto, default ke tab Gunakan URL
-    if (item != null && item.image != null && item.image!.isNotEmpty) {
+    // Hanya buka tab Gunakan URL jika foto tersimpan benar-benar URL eksternal
+    if (hasExternalUrl) {
       _useUpload = false;
     }
 
@@ -252,13 +258,32 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     });
   }
 
+  /// Deteksi URL media internal server hasil upload (`/media/listings/...`).
+  bool _isUploadedMediaUrl(String? url) =>
+      url != null && url.contains('/media/listings/');
+
+  /// Ekstrak URL gambar langsung bila pengguna menempel tautan redirect Google Images (`/imgres`).
+  String _normalizeImageUrl(String raw) {
+    final trimmed = raw.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null &&
+        uri.host.contains('google.') &&
+        uri.path.contains('/imgres')) {
+      final imgUrl = uri.queryParameters['imgurl'];
+      if (imgUrl != null &&
+          (imgUrl.startsWith('http://') || imgUrl.startsWith('https://'))) {
+        return imgUrl;
+      }
+    }
+    return trimmed;
+  }
+
   /// Cari key kolom pertama yang gagal validasi klien sesuai urutan tampilan.
   String? _firstClientInvalidKey() {
     if (!_useUpload) {
-      final url = _imageCtrl.text.trim();
+      final url = _normalizeImageUrl(_imageCtrl.text);
       if (url.isEmpty ||
-          (!url.startsWith('http://') && !url.startsWith('https://')) ||
-          url.length > _maxUrlChars) {
+          (!url.startsWith('http://') && !url.startsWith('https://'))) {
         return 'image';
       }
     }
@@ -272,7 +297,8 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
         return 'price';
       }
     }
-    if (_descCtrl.text.trim().length > _maxTextChars) return 'description';
+    final desc = _descCtrl.text.trim();
+    if (desc.isEmpty || desc.length > _maxTextChars) return 'description';
     if (_packagingCtrl.text.trim().length > _maxTextChars) return 'packaging';
     if (_storageCtrl.text.trim().length > _maxTextChars) return 'storage_notes';
     if (_allergensCtrl.text.trim().length > _maxTextChars) return 'allergens';
@@ -499,8 +525,12 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     if (src == null) return;
     setState(() {
       _nameCtrl.text = src.name;
-      _imageCtrl.text = src.image ?? '';
-      if (src.image != null && src.image!.isNotEmpty) {
+      final isExternal =
+          src.image != null &&
+          src.image!.isNotEmpty &&
+          !_isUploadedMediaUrl(src.image);
+      _imageCtrl.text = isExternal ? src.image! : '';
+      if (isExternal) {
         _useUpload = false;
         _pickedBytes = null;
         _croppedBytes = null;
@@ -681,13 +711,22 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       'buyer_notes': _buyerNotesCtrl.text.trim(),
     };
 
-    // Sertakan sumber foto sesuai mode yang dipilih (hasil crop 4:3 vs URL)
-    final uploadBytes = _useUpload ? _croppedBytes : null;
-    if (uploadBytes != null) {
-      payload['image_source'] = 'upload';
-    } else if (!_useUpload) {
+    // Eksklusif salah satu sumber foto mengikuti tab aktif saat tombol simpan ditekan
+    final Uint8List? uploadBytes = _useUpload ? _croppedBytes : null;
+    final String? uploadName = _useUpload && uploadBytes != null
+        ? _pickedFileName
+        : null;
+    if (_useUpload) {
+      if (uploadBytes != null) {
+        payload['image_source'] = 'upload';
+        if (_isEditing) {
+          payload['image'] =
+              ''; // Ganti URL lama bila mitra mengunggah foto baru
+        }
+      }
+    } else {
       payload['image_source'] = 'url';
-      payload['image'] = _imageCtrl.text.trim();
+      payload['image'] = _normalizeImageUrl(_imageCtrl.text);
     }
 
     setState(() => _submitting = true);
@@ -697,17 +736,18 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
           widget.editing!.id,
           payload,
           imageBytes: uploadBytes,
-          imageFileName: _pickedFileName,
+          imageFileName: uploadName,
         );
       } else {
         await store.createForStores(
           _selectedStoreIds.toList(),
           payload,
           imageBytes: uploadBytes,
-          imageFileName: _pickedFileName,
+          imageFileName: uploadName,
         );
       }
       if (!mounted) return;
+      _refreshPublicCatalog();
       final storeCount = _selectedStoreIds.length;
       showMessage(
         context,
@@ -765,6 +805,7 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
     try {
       await context.read<PartnerListingStore>().remove(item.id);
       if (!mounted) return;
+      _refreshPublicCatalog();
       showMessage(context, 'Listing dihapus.');
       Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -774,6 +815,15 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
         _submitting = false;
       });
       _scrollToKey(_errorBandKey);
+    }
+  }
+
+  /// Segarkan cache peta & katalog publik setelah mitra menambah, mengubah, atau menghapus listing.
+  void _refreshPublicCatalog() {
+    try {
+      context.read<CatalogStore>().load();
+    } catch (_) {
+      // Abaikan saat dirender terpisah dalam widget test tanpa CatalogStore
     }
   }
 
@@ -834,13 +884,22 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
       KeyedSubtree(
         key: _fieldKeys['description'],
         child: AppInput(
-          label: 'Deskripsi makanan (opsional)',
+          label: 'Deskripsi makanan',
           controller: _descCtrl,
           hint: 'Ceritakan isi porsi atau kondisi makanan',
           maxLines: 3,
           maxLength: _maxTextChars,
           errorText: _fieldErrors['description'],
           onChanged: (_) => _clearFieldError('description'),
+          validator: (v) {
+            if (v == null || v.trim().isEmpty) {
+              return 'Deskripsi makanan wajib diisi.';
+            }
+            if (v.trim().length > _maxTextChars) {
+              return 'Deskripsi maksimal $_maxTextChars karakter.';
+            }
+            return null;
+          },
         ),
       ),
       const SizedBox(height: AppSpace.md),
@@ -1124,7 +1183,39 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
             const SizedBox(height: AppSpace.md),
 
             if (_useUpload) ...[
-              if (_pickedBytes == null && _croppedBytes == null)
+              if (_pickedBytes == null &&
+                  _croppedBytes == null &&
+                  _isEditing &&
+                  _isUploadedMediaUrl(widget.editing?.image)) ...[
+                // Tampilkan foto hasil upload sebelumnya saat mode Ubah tanpa memindahkan ke tab URL
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: Container(
+                      color: c.surface2,
+                      child: Image.network(
+                        widget.editing!.image!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            size: 40,
+                            color: c.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpace.sm),
+                AppButton.secondary(
+                  'Ganti foto',
+                  icon: Icons.photo_library_outlined,
+                  expand: true,
+                  onPressed: _pickPhoto,
+                ),
+              ] else if (_pickedBytes == null && _croppedBytes == null)
                 // Area ketuk pilih foto 4:3
                 InkWell(
                   onTap: _pickPhoto,
@@ -1386,9 +1477,10 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
                   child: Container(
                     color: c.surface2,
                     child:
-                        url.startsWith('http://') || url.startsWith('https://')
+                        _normalizeImageUrl(url).startsWith('http://') ||
+                            _normalizeImageUrl(url).startsWith('https://')
                         ? Image.network(
-                            url,
+                            _normalizeImageUrl(url),
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Center(
                               child: Icon(
@@ -1415,20 +1507,16 @@ class _PartnerListingFormPageState extends State<PartnerListingFormPage> {
                   label: 'URL foto makanan',
                   controller: _imageCtrl,
                   hint: 'https://contoh.com/foto-roti.jpg',
-                  maxLength: _maxUrlChars,
                   errorText: _fieldErrors['image'],
                   onChanged: (_) =>
                       setState(() => _fieldErrors.remove('image')),
                   validator: (v) {
                     if (_useUpload) return null;
-                    final text = v?.trim() ?? '';
+                    final text = _normalizeImageUrl(v ?? '');
                     if (text.isEmpty) return 'URL foto makanan wajib diisi.';
                     if (!text.startsWith('http://') &&
                         !text.startsWith('https://')) {
                       return 'URL foto harus menggunakan http:// atau https://.';
-                    }
-                    if (text.length > _maxUrlChars) {
-                      return 'URL foto maksimal $_maxUrlChars karakter.';
                     }
                     return null;
                   },
