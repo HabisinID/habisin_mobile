@@ -335,7 +335,7 @@ void main() {
       await fill('Nama makanan', 'Croissant Cokelat');
       await fill('Harga normal (Rp)', '24000');
       await fill('Harga sekarang (Rp)', '12000');
-      await fill('Deskripsi makanan (opsional)', 'Sisa panggang sore');
+      await fill('Deskripsi makanan', 'Sisa panggang sore');
 
       final submitBtn = find.widgetWithText(AppButton, 'Tayangkan listing');
       await tester.ensureVisible(submitBtn);

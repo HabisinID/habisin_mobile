@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/state.dart';
 import 'models/partner_store.dart';
 import 'store_api.dart';
@@ -61,12 +63,23 @@ class PartnerStoreNotifier extends LoadNotifier<List<PartnerStore>> {
   Future<PartnerStore> saveStore({
     PartnerStore? existing,
     required Map<String, dynamic> payload,
+    Uint8List? imageBytes,
+    String? imageFileName,
   }) async {
     final epoch = _sessionEpoch;
     final selectionAtRequestStart = _selectedStoreId;
     final saved = existing == null
-        ? await StoreApi.createStore(payload)
-        : await StoreApi.updateStore(existing.id, payload);
+        ? await StoreApi.createStore(
+            payload,
+            imageBytes: imageBytes,
+            imageFileName: imageFileName,
+          )
+        : await StoreApi.updateStore(
+            existing.id,
+            payload,
+            imageBytes: imageBytes,
+            imageFileName: imageFileName,
+          );
     if (epoch == _sessionEpoch) {
       _upsert(saved, selectionAtRequestStart: selectionAtRequestStart);
     }

@@ -41,11 +41,15 @@ class _StorePageState extends State<StorePage> {
   Future<void> _toggleOpen(PartnerStore store) async {
     setState(() => _busyAction = true);
     try {
-      final updated = await context.read<PartnerStoreNotifier>().toggleOpen(store);
+      final updated = await context.read<PartnerStoreNotifier>().toggleOpen(
+        store,
+      );
       if (!mounted) return;
       showMessage(
         context,
-        updated.isOpen ? 'Toko kembali aktif.' : 'Toko ditutup sementara. Profil tetap dapat dilihat.',
+        updated.isOpen
+            ? 'Toko kembali aktif.'
+            : 'Toko ditutup sementara. Profil tetap dapat dilihat.',
       );
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -86,7 +90,10 @@ class _StorePageState extends State<StorePage> {
           'Toko "${store.name}" akan ditutup permanen dan semua listing dinonaktifkan. Tindakan ini tidak bisa dibatalkan.',
       actionLabel: 'Tutup permanen',
       onConfirm: (name) async {
-        await context.read<PartnerStoreNotifier>().closePermanently(store, name);
+        await context.read<PartnerStoreNotifier>().closePermanently(
+          store,
+          name,
+        );
         if (mounted) showMessage(context, 'Toko ditutup permanen.');
       },
     );
@@ -126,7 +133,8 @@ class _StorePageState extends State<StorePage> {
 
     if (notifier.error != null && notifier.data == null) {
       final err = notifier.error!;
-      if (err.status == 403 && err.message.toLowerCase().contains('disetujui')) {
+      if (err.status == 403 &&
+          err.message.toLowerCase().contains('disetujui')) {
         return ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
@@ -214,7 +222,24 @@ class _StorePageState extends State<StorePage> {
                             color: c.primaryTint,
                             borderRadius: BorderRadius.circular(AppRadius.md),
                           ),
-                          child: Icon(Icons.storefront_outlined, color: c.primary, size: 28),
+                          clipBehavior: Clip.antiAlias,
+                          child:
+                              store.profilePicture != null &&
+                                  store.profilePicture!.isNotEmpty
+                              ? Image.network(
+                                  store.profilePicture!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    Icons.storefront_outlined,
+                                    color: c.primary,
+                                    size: 28,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.storefront_outlined,
+                                  color: c.primary,
+                                  size: 28,
+                                ),
                         ),
                         const SizedBox(width: AppSpace.md),
                         Expanded(
@@ -226,7 +251,8 @@ class _StorePageState extends State<StorePage> {
                               Text(
                                 [
                                   if (store.category.isNotEmpty) store.category,
-                                  if (store.neighborhood.isNotEmpty) store.neighborhood,
+                                  if (store.neighborhood.isNotEmpty)
+                                    store.neighborhood,
                                   if (store.city.isNotEmpty) store.city,
                                 ].join(' · '),
                                 style: t.bodySmall,
@@ -235,13 +261,16 @@ class _StorePageState extends State<StorePage> {
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.xs),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.sm,
+                            vertical: AppSpace.xs,
+                          ),
                           decoration: BoxDecoration(
                             color: store.isPermanentlyClosed
                                 ? c.errorTint
                                 : store.isOpen
-                                    ? c.primaryTint
-                                    : c.surface2,
+                                ? c.primaryTint
+                                : c.surface2,
                             borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                           child: Text(
@@ -250,8 +279,8 @@ class _StorePageState extends State<StorePage> {
                               color: store.isPermanentlyClosed
                                   ? c.error
                                   : store.isOpen
-                                      ? c.primary
-                                      : c.textMuted,
+                                  ? c.primary
+                                  : c.textMuted,
                             ),
                           ),
                         ),
@@ -278,26 +307,42 @@ class _StorePageState extends State<StorePage> {
                       child: Stack(
                         children: [
                           FlutterMap(
+                            // Key berbasis id & koordinat agar peta otomatis bergeser saat pindah toko atau edit pin
+                            key: ValueKey(
+                              'store-map-${store.id}-${store.latitude}-${store.longitude}',
+                            ),
                             options: MapOptions(
-                              initialCenter: LatLng(store.latitude, store.longitude),
+                              initialCenter: LatLng(
+                                store.latitude,
+                                store.longitude,
+                              ),
                               initialZoom: 16.0,
-                              interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                              interactionOptions: const InteractionOptions(
+                                flags: InteractiveFlag.none,
+                              ),
                             ),
                             children: [
                               TileLayer(
                                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                userAgentPackageName: 'com.habisin.habisin_mobile',
+                                userAgentPackageName:
+                                    'com.habisin.habisin_mobile',
                               ),
                               MarkerLayer(
                                 markers: [
                                   Marker(
-                                    point: LatLng(store.latitude, store.longitude),
+                                    point: LatLng(
+                                      store.latitude,
+                                      store.longitude,
+                                    ),
                                     width: 140,
                                     height: 44,
                                     alignment: Alignment.topCenter,
                                     child: const FittedBox(
                                       fit: BoxFit.scaleDown,
-                                      child: Sticker('Pin toko', kind: StickerKind.selected),
+                                      child: Sticker(
+                                        'Pin toko',
+                                        kind: StickerKind.selected,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -308,14 +353,22 @@ class _StorePageState extends State<StorePage> {
                             right: AppSpace.sm,
                             bottom: AppSpace.xs,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
-                                color: AppColors.light.surface.withValues(alpha: 0.9),
+                                color: AppColors.light.surface.withValues(
+                                  alpha: 0.9,
+                                ),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 '© OpenStreetMap',
-                                style: TextStyle(fontSize: 10, color: AppColors.light.text),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.light.text,
+                                ),
                               ),
                             ),
                           ),
@@ -335,11 +388,16 @@ class _StorePageState extends State<StorePage> {
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Row(
                           children: [
-                            SizedBox(width: 84, child: Text(day.dayName, style: t.bodyMedium)),
+                            SizedBox(
+                              width: 84,
+                              child: Text(day.dayName, style: t.bodyMedium),
+                            ),
                             Expanded(
                               child: Text(
                                 day.formatted,
-                                style: t.bodyMedium?.copyWith(color: day.enabled ? c.text : c.textMuted),
+                                style: t.bodyMedium?.copyWith(
+                                  color: day.enabled ? c.text : c.textMuted,
+                                ),
                               ),
                             ),
                           ],
@@ -351,14 +409,20 @@ class _StorePageState extends State<StorePage> {
                         'Edit toko',
                         icon: Icons.edit_outlined,
                         expand: true,
-                        onPressed: _busyAction ? null : () => _openForm(store: store),
+                        onPressed: _busyAction
+                            ? null
+                            : () => _openForm(store: store),
                       ),
                       const SizedBox(height: AppSpace.sm),
                       AppButton.secondary(
-                        store.isOpen ? 'Tutup toko sementara' : 'Aktifkan kembali toko',
+                        store.isOpen
+                            ? 'Tutup toko sementara'
+                            : 'Aktifkan kembali toko',
                         expand: true,
                         loading: _busyAction,
-                        onPressed: _busyAction ? null : () => _toggleOpen(store),
+                        onPressed: _busyAction
+                            ? null
+                            : () => _toggleOpen(store),
                       ),
                       const SizedBox(height: AppSpace.sm),
                     ],
@@ -369,7 +433,10 @@ class _StorePageState extends State<StorePage> {
                       onPressed: () => Navigator.push(
                         context,
                         MaterialPageRoute<void>(
-                          builder: (_) => StoreDetailPage(storeId: store.id, initialStoreName: store.name),
+                          builder: (_) => StoreDetailPage(
+                            storeId: store.id,
+                            initialStoreName: store.name,
+                          ),
                         ),
                       ),
                     ),
@@ -395,14 +462,18 @@ class _StorePageState extends State<StorePage> {
                       AppButton.secondary(
                         'Tutup toko permanen',
                         expand: true,
-                        onPressed: _busyAction ? null : () => _closePermanently(store),
+                        onPressed: _busyAction
+                            ? null
+                            : () => _closePermanently(store),
                       ),
                       const SizedBox(height: AppSpace.sm),
                       AppButton.destructive(
                         'Hapus toko',
                         icon: Icons.delete_outline,
                         expand: true,
-                        onPressed: _busyAction ? null : () => _deleteStore(store),
+                        onPressed: _busyAction
+                            ? null
+                            : () => _deleteStore(store),
                       ),
                     ],
                   ),
@@ -432,7 +503,8 @@ class _ConfirmStoreNameDialog extends StatefulWidget {
   final Future<void> Function(String confirmationName) onConfirm;
 
   @override
-  State<_ConfirmStoreNameDialog> createState() => _ConfirmStoreNameDialogState();
+  State<_ConfirmStoreNameDialog> createState() =>
+      _ConfirmStoreNameDialogState();
 }
 
 class _ConfirmStoreNameDialogState extends State<_ConfirmStoreNameDialog> {
