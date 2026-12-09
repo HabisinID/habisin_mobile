@@ -175,6 +175,7 @@ class _StorePageState extends State<StorePage> {
     final c = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final schedule = store.effectiveSchedule();
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Align(
       alignment: Alignment.topCenter,
@@ -182,7 +183,12 @@ class _StorePageState extends State<StorePage> {
         constraints: const BoxConstraints(maxWidth: 720),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(AppSpace.lg),
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.xxxl + bottomInset,
+          ),
           children: [
             if (notifier.error != null) ErrorBand(notifier.error!.message),
             SectionHeader(
@@ -466,7 +472,7 @@ class _StorePageState extends State<StorePage> {
                             ? null
                             : () => _closePermanently(store),
                       ),
-                      const SizedBox(height: AppSpace.sm),
+                      const SizedBox(height: AppSpace.md),
                       AppButton.destructive(
                         'Hapus toko',
                         icon: Icons.delete_outline,
