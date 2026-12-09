@@ -55,17 +55,28 @@ void main() {
     ApiService.instance.client = MockClient((_) async => http.Response('{"detail":"x"}', 403));
   });
 
-  testWidgets('pembeli: tab, toggle peta/daftar, halaman ulasan', (
-    tester,
-  ) async {
+  testWidgets('pembeli: tab, toggle peta/daftar, halaman ulasan', (tester) async {
+    // Pembeli harus login agar menu 'Ulasan & Komplain saya' tampil di tab Akun.
+    ApiService.instance.client = MockClient((req) async {
+      if (req.url.path.endsWith('/api/auth/me')) {
+        return http.Response(
+          '{"id":1,"username":"pembeli1","name":"Budi Pembeli","email":"budi@habisin.id","role":"buyer","profile_picture":null}',
+          200,
+        );
+      }
+      return http.Response('{"detail":"x"}', 403);
+    });
     await tester.pumpWidget(const HabisinApp());
+    await tester.pumpAndSettle();
     expect(find.text('Peta Sebaran Makanan'), findsOneWidget);
     await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
     expect(find.text('Katalog & Pencarian'), findsOneWidget);
 
-    await _visitTabs(tester, {'Pesanan': 'Pesanan saya', 'Akun': 'Masuk ke HABISIN'});
-    await _openAndBack(tester, find.text('Ulasan & Komplain saya'), 'Ulasan & Komplain');
+    await _visitTabs(tester, {'Pesanan': 'Pesanan saya', 'Akun': 'Kelola Akun'});
+    final ulasanMenu = find.text('Ulasan & Komplain saya');
+    await tester.scrollUntilVisible(ulasanMenu, 100, scrollable: find.byType(Scrollable).last);
+    await _openAndBack(tester, ulasanMenu, 'Ulasan & laporan');
   });
 
   testWidgets('mitra: kelima tab dan profil toko', (tester) async {
@@ -75,7 +86,7 @@ void main() {
       'Listing': 'Kelola Listing',
       'Verifikasi': 'Verifikasi kode',
       'Pesanan': 'Pesanan masuk',
-      'Dasbor': 'Dasbor Statistik',
+      'Dasbor': 'PERFORMA PENJUALAN',
       'Akun': 'Masuk ke HABISIN',
     });
     await _openAndBack(tester, find.text('Profil Toko'), 'Profil Toko');

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -6,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/components.dart';
+import '../../core/widgets/profile_photo_picker.dart';
 import 'models/partner_store.dart';
 import 'partner_store_notifier.dart';
 import 'store_api.dart';
@@ -25,22 +28,42 @@ class _StoreFormPageState extends State<StoreFormPage> {
 
   final _formKey = GlobalKey<FormState>();
   final _mapCtrl = MapController();
+  final _photoCtrl = ProfilePhotoPickerController();
+
+  Uint8List? _croppedPhotoBytes;
+  String? _photoFileName;
+  bool _removePhoto = false;
 
   late final _nameCtrl = TextEditingController(text: widget.store?.name ?? '');
-  late final _descCtrl = TextEditingController(text: widget.store?.description ?? '');
-  late final _addressCtrl = TextEditingController(text: widget.store?.address ?? '');
-  late final _neighborhoodCtrl = TextEditingController(text: widget.store?.neighborhood ?? '');
-  late final _cityCtrl = TextEditingController(text: widget.store?.city ?? 'Depok');
-  late final _landmarkCtrl = TextEditingController(text: widget.store?.landmark ?? '');
+  late final _descCtrl = TextEditingController(
+    text: widget.store?.description ?? '',
+  );
+  late final _addressCtrl = TextEditingController(
+    text: widget.store?.address ?? '',
+  );
+  late final _neighborhoodCtrl = TextEditingController(
+    text: widget.store?.neighborhood ?? '',
+  );
+  late final _cityCtrl = TextEditingController(
+    text: widget.store?.city ?? 'Depok',
+  );
+  late final _landmarkCtrl = TextEditingController(
+    text: widget.store?.landmark ?? '',
+  );
   late final _latCtrl = TextEditingController(
     text: widget.store != null ? widget.store!.latitude.toStringAsFixed(6) : '',
   );
   late final _lngCtrl = TextEditingController(
-    text: widget.store != null ? widget.store!.longitude.toStringAsFixed(6) : '',
+    text: widget.store != null
+        ? widget.store!.longitude.toStringAsFixed(6)
+        : '',
   );
 
-  late String _category = widget.store?.category.isNotEmpty == true ? widget.store!.category : '';
-  late List<StoreDaySchedule> _hours = widget.store?.effectiveSchedule() ??
+  late String _category = widget.store?.category.isNotEmpty == true
+      ? widget.store!.category
+      : '';
+  late List<StoreDaySchedule> _hours =
+      widget.store?.effectiveSchedule() ??
       [
         for (var day = 0; day < 7; day++)
           StoreDaySchedule(
@@ -89,13 +112,29 @@ class _StoreFormPageState extends State<StoreFormPage> {
 
   bool get _isEditing => widget.store != null;
 
+  String get _storeInitials {
+    final words = _nameCtrl.text
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return 'TK';
+    if (words.length == 1) {
+      final w = words.first;
+      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${words.first[0]}${words[1][0]}'.toUpperCase();
+  }
+
   bool get _addressMatchesGeocoded =>
       _pin != null &&
-      StoreApi.normalizeAddress(_addressCtrl.text) == StoreApi.normalizeAddress(_geocodedAddress);
+      StoreApi.normalizeAddress(_addressCtrl.text) ==
+          StoreApi.normalizeAddress(_geocodedAddress);
 
   bool get _addressChanged =>
       !_isEditing ||
-      StoreApi.normalizeAddress(_addressCtrl.text) != StoreApi.normalizeAddress(widget.store!.address);
+      StoreApi.normalizeAddress(_addressCtrl.text) !=
+          StoreApi.normalizeAddress(widget.store!.address);
 
   bool get _coordsChanged =>
       !_isEditing ||
@@ -123,7 +162,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
     FocusScope.of(context).unfocus();
     final query = StoreApi.normalizeAddress(_addressCtrl.text);
     if (query.length < 5) {
-      setState(() => _searchError = 'Tulis alamat lengkap minimal 5 karakter sebelum mencari.');
+      setState(
+        () => _searchError =
+            'Tulis alamat lengkap minimal 5 karakter sebelum mencari.',
+      );
       return;
     }
     final gen = ++_searchGen;
@@ -185,7 +227,12 @@ class _StoreFormPageState extends State<StoreFormPage> {
   void _onCoordinateEdited() {
     final lat = double.tryParse(_latCtrl.text.trim().replaceAll(',', '.'));
     final lng = double.tryParse(_lngCtrl.text.trim().replaceAll(',', '.'));
-    if (lat != null && lng != null && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+    if (lat != null &&
+        lng != null &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180) {
       setState(() {
         _pin = LatLng(lat, lng);
         _confirmed = false;
@@ -205,7 +252,11 @@ class _StoreFormPageState extends State<StoreFormPage> {
     } catch (_) {}
   }
 
-  Future<void> _pickSessionTime(int dayIndex, int sessionIndex, bool isStart) async {
+  Future<void> _pickSessionTime(
+    int dayIndex,
+    int sessionIndex,
+    bool isStart,
+  ) async {
     final current = _hours[dayIndex].sessions[sessionIndex];
     final raw = isStart ? current.start : current.end;
     final parts = raw.split(':');
@@ -255,8 +306,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
         intervals.add((day.day * 1440 + startMins, day.day * 1440 + endMins));
       }
     }
-    final wrapped = [...intervals, for (final (a, b) in intervals) (a + 10080, b + 10080)]
-      ..sort((x, y) => x.$1.compareTo(y.$1));
+    final wrapped = [
+      ...intervals,
+      for (final (a, b) in intervals) (a + 10080, b + 10080),
+    ]..sort((x, y) => x.$1.compareTo(y.$1));
     for (var i = 0; i + 1 < wrapped.length; i++) {
       if (wrapped[i].$2 > wrapped[i + 1].$1) {
         return 'Sesi jam buka tidak boleh tumpang tindih.';
@@ -276,21 +329,32 @@ class _StoreFormPageState extends State<StoreFormPage> {
     FocusScope.of(context).unfocus();
     setState(() => _formError = null);
 
+    // Terapkan crop foto profil secara otomatis jika pengguna masih membuka editor crop
+    final cropOk = await _photoCtrl.applyPendingCropIfNeeded();
+    if (!mounted || !cropOk) return;
+
     if (!_formKey.currentState!.validate()) return;
     if (_category.isEmpty) {
       setState(() => _formError = 'Pilih kategori toko terlebih dahulu.');
       return;
     }
     if (_pin == null || !_addressMatchesGeocoded) {
-      setState(() => _formError = 'Cari alamat dengan tombol "Cari lokasi alamat" lalu pilih titik pin toko.');
+      setState(
+        () => _formError = 'Cari alamat dengan tombol "Cari lokasi alamat" lalu pilih titik pin toko.',
+      );
       return;
     }
     if ((_addressChanged || _coordsChanged) && !_confirmed) {
-      setState(() => _formError = 'Centang konfirmasi posisi pin toko sebelum menyimpan.');
+      setState(
+        () => _formError =
+            'Centang konfirmasi posisi pin toko sebelum menyimpan.',
+      );
       return;
     }
     if (_addressChanged && (_geocodeToken == null || _geocodeToken!.isEmpty)) {
-      setState(() => _formError = 'Cari ulang alamat untuk mendapatkan token lokasi sebelum menyimpan.');
+      setState(
+        () => _formError = 'Cari ulang alamat untuk mendapatkan token lokasi sebelum menyimpan.',
+      );
       return;
     }
     final scheduleError = _validateSchedule();
@@ -300,7 +364,9 @@ class _StoreFormPageState extends State<StoreFormPage> {
     }
 
     // Ambil jam default dari hari aktif pertama sebagai fallback opening_time/closing_time.
-    final firstOpen = _hours.where((d) => d.enabled && d.sessions.isNotEmpty).firstOrNull;
+    final firstOpen = _hours
+        .where((d) => d.enabled && d.sessions.isNotEmpty)
+        .firstOrNull;
     final openingTime = firstOpen?.sessions.first.start ?? '08:00';
     final closingTime = firstOpen?.sessions.last.end ?? '21:00';
 
@@ -318,19 +384,26 @@ class _StoreFormPageState extends State<StoreFormPage> {
       'latitude': _pin!.latitude,
       'longitude': _pin!.longitude,
       if (_addressChanged || _coordsChanged) 'location_confirmed': _confirmed,
-      if (_addressChanged && _geocodeToken != null) 'geocode_token': _geocodeToken,
+      if (_addressChanged && _geocodeToken != null)
+        'geocode_token': _geocodeToken,
+      if (_isEditing && _removePhoto && _croppedPhotoBytes == null)
+        'profile_picture': '',
     };
 
     setState(() => _saving = true);
     try {
       final saved = await context.read<PartnerStoreNotifier>().saveStore(
-            existing: widget.store,
-            payload: payload,
-          );
+        existing: widget.store,
+        payload: payload,
+        imageBytes: _croppedPhotoBytes,
+        imageFileName: _photoFileName,
+      );
       if (!mounted) return;
       showMessage(
         context,
-        _isEditing ? 'Data toko berhasil diperbarui.' : 'Selamat! Toko ${saved.name} berhasil didaftarkan.',
+        _isEditing
+            ? 'Data toko berhasil diperbarui.'
+            : 'Selamat! Toko ${saved.name} berhasil didaftarkan.',
       );
       Navigator.pop(context, saved);
     } on ApiException catch (e) {
@@ -373,7 +446,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
                       maxLength: 60,
                       enabled: !_saving,
                       textInputAction: TextInputAction.next,
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Nama toko wajib diisi.' : null,
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Nama toko wajib diisi.'
+                          : null,
                     ),
                     const SizedBox(height: AppSpace.md),
                     AppInput(
@@ -383,7 +459,23 @@ class _StoreFormPageState extends State<StoreFormPage> {
                       maxLines: 3,
                       maxLength: 280,
                       enabled: !_saving,
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Deskripsi toko wajib diisi.' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Deskripsi toko wajib diisi.'
+                          : null,
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                    ProfilePhotoPicker(
+                      initials: _storeInitials,
+                      existingImageUrl: widget.store?.profilePicture,
+                      enabled: !_saving,
+                      controller: _photoCtrl,
+                      onChanged: (bytes, fileName, removed) {
+                        setState(() {
+                          _croppedPhotoBytes = bytes;
+                          _photoFileName = fileName;
+                          _removePhoto = removed;
+                        });
+                      },
                     ),
                     const SizedBox(height: AppSpace.md),
                     Text('Kategori toko', style: t.labelMedium),
@@ -396,7 +488,9 @@ class _StoreFormPageState extends State<StoreFormPage> {
                           AppChip(
                             cat,
                             selected: _category == cat,
-                            onSelected: _saving ? null : (_) => setState(() => _category = cat),
+                            onSelected: _saving
+                                ? null
+                                : (_) => setState(() => _category = cat),
                           ),
                       ],
                     ),
@@ -418,7 +512,9 @@ class _StoreFormPageState extends State<StoreFormPage> {
                       onChanged: _onAddressChanged,
                       validator: (v) {
                         final norm = StoreApi.normalizeAddress(v ?? '');
-                        if (norm.length < 5) return 'Tulis alamat lengkap minimal 5 karakter.';
+                        if (norm.length < 5) {
+                          return 'Tulis alamat lengkap minimal 5 karakter.';
+                        }
                         return null;
                       },
                     ),
@@ -481,7 +577,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
                     ],
                     if (_candidates.isNotEmpty) ...[
                       const SizedBox(height: AppSpace.md),
-                      Text('Pilih hasil geocoding yang sesuai', style: t.labelMedium),
+                      Text(
+                        'Pilih hasil geocoding yang sesuai',
+                        style: t.labelMedium,
+                      ),
                       const SizedBox(height: AppSpace.xs),
                       for (final candidate in _candidates)
                         Padding(
@@ -490,13 +589,20 @@ class _StoreFormPageState extends State<StoreFormPage> {
                             child: ListTile(
                               leading: Icon(
                                 _pin != null &&
-                                        (_pin!.latitude - candidate.latitude).abs() < 1e-6 &&
-                                        (_pin!.longitude - candidate.longitude).abs() < 1e-6
+                                        (_pin!.latitude - candidate.latitude)
+                                                .abs() <
+                                            1e-6 &&
+                                        (_pin!.longitude - candidate.longitude)
+                                                .abs() <
+                                            1e-6
                                     ? Icons.radio_button_checked
                                     : Icons.radio_button_unchecked,
                                 color: c.primary,
                               ),
-                              title: Text(candidate.displayName, style: t.bodyMedium),
+                              title: Text(
+                                candidate.displayName,
+                                style: t.bodyMedium,
+                              ),
                               subtitle: Text(
                                 '${candidate.latitude.toStringAsFixed(5)}, ${candidate.longitude.toStringAsFixed(5)}',
                                 style: t.bodySmall,
@@ -504,16 +610,22 @@ class _StoreFormPageState extends State<StoreFormPage> {
                               onTap: _saving
                                   ? null
                                   : () => _movePin(
-                                        LatLng(candidate.latitude, candidate.longitude),
-                                        zoom: 16.0,
+                                      LatLng(
+                                        candidate.latitude,
+                                        candidate.longitude,
                                       ),
+                                      zoom: 16.0,
+                                    ),
                             ),
                           ),
                         ),
                     ],
                     if (_pin != null && _addressMatchesGeocoded) ...[
                       const SizedBox(height: AppSpace.lg),
-                      Text('Konfirmasi pin di peta (ketuk peta untuk menggeser pin)', style: t.labelMedium),
+                      Text(
+                        'Konfirmasi pin di peta (ketuk peta untuk menggeser pin)',
+                        style: t.labelMedium,
+                      ),
                       const SizedBox(height: AppSpace.sm),
                       Container(
                         height: 220,
@@ -536,7 +648,8 @@ class _StoreFormPageState extends State<StoreFormPage> {
                               children: [
                                 TileLayer(
                                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                  userAgentPackageName: 'com.habisin.habisin_mobile',
+                                  userAgentPackageName:
+                                      'com.habisin.habisin_mobile',
                                 ),
                                 MarkerLayer(
                                   markers: [
@@ -547,7 +660,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
                                       alignment: Alignment.topCenter,
                                       child: const FittedBox(
                                         fit: BoxFit.scaleDown,
-                                        child: Sticker('Pin toko', kind: StickerKind.selected),
+                                        child: Sticker(
+                                          'Pin toko',
+                                          kind: StickerKind.selected,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -559,9 +675,17 @@ class _StoreFormPageState extends State<StoreFormPage> {
                               top: AppSpace.sm,
                               child: Column(
                                 children: [
-                                  _MapZoomButton(icon: Icons.add, tooltip: 'Perbesar peta', onTap: () => _zoomBy(1)),
+                                  _MapZoomButton(
+                                    icon: Icons.add,
+                                    tooltip: 'Perbesar peta',
+                                    onTap: () => _zoomBy(1),
+                                  ),
                                   const SizedBox(height: AppSpace.xs),
-                                  _MapZoomButton(icon: Icons.remove, tooltip: 'Perkecil peta', onTap: () => _zoomBy(-1)),
+                                  _MapZoomButton(
+                                    icon: Icons.remove,
+                                    tooltip: 'Perkecil peta',
+                                    onTap: () => _zoomBy(-1),
+                                  ),
                                 ],
                               ),
                             ),
@@ -569,14 +693,22 @@ class _StoreFormPageState extends State<StoreFormPage> {
                               right: AppSpace.sm,
                               bottom: AppSpace.xs,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.light.surface.withValues(alpha: 0.9),
+                                  color: AppColors.light.surface.withValues(
+                                    alpha: 0.9,
+                                  ),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
                                   '© OpenStreetMap',
-                                  style: TextStyle(fontSize: 10, color: AppColors.light.text),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: AppColors.light.text,
+                                  ),
                                 ),
                               ),
                             ),
@@ -590,12 +722,20 @@ class _StoreFormPageState extends State<StoreFormPage> {
                             child: AppInput(
                               label: 'Latitude',
                               controller: _latCtrl,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                    signed: true,
+                                  ),
                               enabled: !_saving,
                               onChanged: (_) => _onCoordinateEdited(),
                               validator: (v) {
-                                final n = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
-                                if (n == null || n < -90 || n > 90) return 'Latitude -90..90.';
+                                final n = double.tryParse(
+                                  (v ?? '').trim().replaceAll(',', '.'),
+                                );
+                                if (n == null || n < -90 || n > 90) {
+                                  return 'Latitude -90..90.';
+                                }
                                 return null;
                               },
                             ),
@@ -605,12 +745,20 @@ class _StoreFormPageState extends State<StoreFormPage> {
                             child: AppInput(
                               label: 'Longitude',
                               controller: _lngCtrl,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                    signed: true,
+                                  ),
                               enabled: !_saving,
                               onChanged: (_) => _onCoordinateEdited(),
                               validator: (v) {
-                                final n = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
-                                if (n == null || n < -180 || n > 180) return 'Longitude -180..180.';
+                                final n = double.tryParse(
+                                  (v ?? '').trim().replaceAll(',', '.'),
+                                );
+                                if (n == null || n < -180 || n > 180) {
+                                  return 'Longitude -180..180.';
+                                }
                                 return null;
                               },
                             ),
@@ -620,10 +768,14 @@ class _StoreFormPageState extends State<StoreFormPage> {
                       const SizedBox(height: AppSpace.sm),
                       CheckboxListTile(
                         value: _confirmed,
-                        onChanged: _saving ? null : (v) => setState(() => _confirmed = v ?? false),
+                        onChanged: _saving
+                            ? null
+                            : (v) => setState(() => _confirmed = v ?? false),
                         controlAffinity: ListTileControlAffinity.leading,
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Saya sudah memastikan pin berada di lokasi toko yang benar.'),
+                        title: const Text(
+                          'Saya sudah memastikan pin berada di lokasi toko yang benar.',
+                        ),
                       ),
                     ],
                     const SizedBox(height: AppSpace.xl),
@@ -644,7 +796,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
                                     ),
                                 ];
                               });
-                              showMessage(context, 'Jadwal Senin disalin ke semua hari.');
+                              showMessage(
+                                context,
+                                'Jadwal Senin disalin ke semua hari.',
+                              );
                             },
                     ),
                     const SizedBox(height: AppSpace.xs),
@@ -667,12 +822,18 @@ class _StoreFormPageState extends State<StoreFormPage> {
                                   _hours[i] = day.copyWith(
                                     enabled: enabled,
                                     sessions: enabled && day.sessions.isEmpty
-                                        ? const [StoreSession(start: '08:00', end: '21:00')]
+                                        ? const [
+                                            StoreSession(
+                                              start: '08:00',
+                                              end: '21:00',
+                                            ),
+                                          ]
                                         : day.sessions,
                                   );
                                 });
                               },
-                              onPickTime: (sessionIdx, isStart) => _pickSessionTime(i, sessionIdx, isStart),
+                              onPickTime: (sessionIdx, isStart) =>
+                                  _pickSessionTime(i, sessionIdx, isStart),
                               onAddSession: () {
                                 setState(() {
                                   final day = _hours[i];
@@ -680,7 +841,10 @@ class _StoreFormPageState extends State<StoreFormPage> {
                                     _hours[i] = day.copyWith(
                                       sessions: [
                                         ...day.sessions,
-                                        const StoreSession(start: '13:00', end: '21:00'),
+                                        const StoreSession(
+                                          start: '13:00',
+                                          end: '21:00',
+                                        ),
                                       ],
                                     );
                                   }
@@ -689,7 +853,8 @@ class _StoreFormPageState extends State<StoreFormPage> {
                               onRemoveSession: (sessionIdx) {
                                 setState(() {
                                   final day = _hours[i];
-                                  final next = [...day.sessions]..removeAt(sessionIdx);
+                                  final next = [...day.sessions]
+                                    ..removeAt(sessionIdx);
                                   _hours[i] = day.copyWith(sessions: next);
                                 });
                               },
@@ -704,7 +869,9 @@ class _StoreFormPageState extends State<StoreFormPage> {
                         Expanded(
                           child: AppButton.secondary(
                             'Batalkan',
-                            onPressed: _saving ? null : () => Navigator.pop(context),
+                            onPressed: _saving
+                                ? null
+                                : () => Navigator.pop(context),
                           ),
                         ),
                         const SizedBox(width: AppSpace.md),
@@ -731,7 +898,11 @@ class _StoreFormPageState extends State<StoreFormPage> {
 }
 
 class _MapZoomButton extends StatelessWidget {
-  const _MapZoomButton({required this.icon, required this.tooltip, required this.onTap});
+  const _MapZoomButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String tooltip;
@@ -782,15 +953,16 @@ class _ScheduleDayRow extends StatelessWidget {
     final t = Theme.of(context).textTheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: AppSpace.sm,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(schedule.dayName, style: t.titleMedium),
-              ),
+              Expanded(child: Text(schedule.dayName, style: t.titleMedium)),
               Text(schedule.enabled ? 'Buka' : 'Tutup', style: t.bodySmall),
               const SizedBox(width: AppSpace.xs),
               Switch(
@@ -808,7 +980,10 @@ class _ScheduleDayRow extends StatelessWidget {
                     Expanded(
                       child: OutlinedButton(
                         onPressed: disabled ? null : () => onPickTime(s, true),
-                        child: Text(schedule.sessions[s].start, style: AppText.mono),
+                        child: Text(
+                          schedule.sessions[s].start,
+                          style: AppText.mono,
+                        ),
                       ),
                     ),
                     const Padding(
@@ -818,7 +993,10 @@ class _ScheduleDayRow extends StatelessWidget {
                     Expanded(
                       child: OutlinedButton(
                         onPressed: disabled ? null : () => onPickTime(s, false),
-                        child: Text(schedule.sessions[s].end, style: AppText.mono),
+                        child: Text(
+                          schedule.sessions[s].end,
+                          style: AppText.mono,
+                        ),
                       ),
                     ),
                     if (schedule.sessions.length > 1)
